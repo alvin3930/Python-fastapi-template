@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - fastapi-kernel-template.tar.bz2.b64
+      - fastapi-kernel-template-part-08.b64
   workflow_dispatch:
 
 permissions:
@@ -15,12 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract project files and commit them
+      - name: Expand the compressed project archive
         shell: bash
         run: |
           set -euo pipefail
-          base64 --decode fastapi-kernel-template.tar.bz2.b64 | tar -xj --strip-components=1
-          rm fastapi-kernel-template.tar.bz2.b64
+          cat fastapi-kernel-template-part-*.b64 | base64 --decode | tar -xj --strip-components=1
+          rm fastapi-kernel-template-part-*.b64
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
