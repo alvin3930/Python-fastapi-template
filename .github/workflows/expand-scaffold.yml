@@ -1,0 +1,28 @@
+name: Expand FastAPI Kernel scaffold
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - fastapi-kernel-template.tar.gz.b64
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  expand:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project files and commit them
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode fastapi-kernel-template.tar.gz.b64 | tar -xz --strip-components=1
+          rm fastapi-kernel-template.tar.gz.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: expand FastAPI Kernel source tree"
+          git push
