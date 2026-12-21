@@ -7,22 +7,13 @@ registry entry when pruning providers from a deployment.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import shutil
 import tempfile
 from pathlib import Path
 from types import MappingProxyType
-from typing import Callable
 
-from app.config import (
-    AWSS3StorageConfig,
-    AzureBlobStorageConfig,
-    AzureFilesStorageConfig,
-    GCPStorageConfig,
-    LocalStorageConfig,
-    Storage,
-    StorageBackupJob,
-    SupabaseStorageConfig,
-)
+from app.config import Storage, StorageBackupJob
 from app.services.storage.aws_s3 import AWSS3Storage
 from app.services.storage.azure_blob import AzureBlobStorage
 from app.services.storage.azure_files import AzureFilesStorage

@@ -10,11 +10,13 @@ def normalize_key(value: str, *, allow_empty: bool = False) -> str:
         raise TypeError("Storage object keys must be strings")
     if value == "" and allow_empty:
         return ""
+    if value.startswith("/") or "\\" in value or "\x00" in value:
+        raise ValueError("Storage object keys must be non-empty relative POSIX paths")
     if allow_empty:
         value = value.rstrip("/")
         if value == "":
             return ""
-    if not value or value.startswith("/") or "\\" in value or "\x00" in value:
+    if not value:
         raise ValueError("Storage object keys must be non-empty relative POSIX paths")
     parts = value.split("/")
     if any(part in {"", ".", ".."} for part in parts):

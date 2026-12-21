@@ -21,9 +21,9 @@ from app.database.session_maker.async_session import (
 )
 from app.database.session_maker.sync_session import reset_sync_sessionmaker
 from app.services.email.outbox_worker import deliver_email_outbox_batch
-from app.services.storage.storage_api import create_storage_api
 from app.services.runtime.memory_store import memory_store
 from app.services.runtime.task_registry import AsyncTaskRegistry
+from app.services.storage.storage_api import create_storage_api
 from utils.logger import custom_print, log_event
 from utils.logger.logger import configure_logging
 

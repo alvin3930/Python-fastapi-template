@@ -271,7 +271,10 @@ def _parse_storage_target(item: object) -> StorageTarget:
     if not isinstance(provider, str):
         raise ValueError(f"Storage target {name!r} requires a provider")
     provider = provider.strip().lower()
-    prefix = _storage_prefix(item.get("prefix") if isinstance(item.get("prefix"), str) else None, provider)
+    raw_prefix = item.get("prefix", "")
+    if not isinstance(raw_prefix, str):
+        raise ValueError(f"Storage provider {provider!r} prefix must be a string")
+    prefix = _storage_prefix(raw_prefix, provider)
 
     if provider == "local":
         root = _storage_string(item, "root", provider, default="./var/storage", required=True)
@@ -390,6 +393,8 @@ def _storage_from_environment() -> Storage:
         raise ValueError("STORAGE_TARGETS_JSON must be valid JSON") from exc
     if not isinstance(target_values, list):
         raise ValueError("STORAGE_TARGETS_JSON must be a JSON array")
+    if len(target_values) > 100:
+        raise ValueError("STORAGE_TARGETS_JSON cannot configure more than 100 targets")
     targets = tuple(_parse_storage_target(item) for item in target_values)
     target_names = tuple(target.name for target in targets)
     if len(set(target_names)) != len(target_names):
@@ -412,6 +417,8 @@ def _storage_from_environment() -> Storage:
         raise ValueError("STORAGE_BACKUP_JOBS_JSON must be a JSON array")
     jobs: list[StorageBackupJob] = []
     job_names: set[str] = set()
+    if len(job_values) > 100:
+        raise ValueError("STORAGE_BACKUP_JOBS_JSON cannot configure more than 100 jobs")
     for item in job_values:
         if not isinstance(item, dict):
             raise ValueError("Each storage backup job must be a JSON object")
