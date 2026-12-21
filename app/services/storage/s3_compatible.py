@@ -96,7 +96,7 @@ class S3CompatibleStorage:
 
     def _list(self, prefix: str) -> list[StorageObject]:
         requested_prefix = normalize_key(prefix, allow_empty=True)
-        full_prefix = join_key(self._config.prefix, requested_prefix)
+        full_prefix = join_key(self._config.prefix, requested_prefix, allow_empty_key=True)
         paginator = self._client().get_paginator("list_objects_v2")
         results: list[StorageObject] = []
         for page in paginator.paginate(

@@ -104,7 +104,7 @@ class AzureBlobStorage:
 
     def _list(self, prefix: str) -> list[StorageObject]:
         requested_prefix = normalize_key(prefix, allow_empty=True)
-        full_prefix = join_key(self._config.prefix, requested_prefix)
+        full_prefix = join_key(self._config.prefix, requested_prefix, allow_empty_key=True)
         results: list[StorageObject] = []
         for item in self._container_client().list_blobs(name_starts_with=full_prefix):
             key = strip_prefix(item.name, self._config.prefix)

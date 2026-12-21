@@ -81,7 +81,7 @@ class GCPStorage:
 
     def _list(self, prefix: str) -> list[StorageObject]:
         requested_prefix = normalize_key(prefix, allow_empty=True)
-        full_prefix = join_key(self._config.prefix, requested_prefix)
+        full_prefix = join_key(self._config.prefix, requested_prefix, allow_empty_key=True)
         results: list[StorageObject] = []
         for blob in self._bucket_client().list_blobs(prefix=full_prefix):
             key = strip_prefix(blob.name, self._config.prefix)

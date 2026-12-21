@@ -21,6 +21,7 @@ def _configure_local_targets(
             "name": "local-primary",
             "provider": "local",
             "root": str(tmp_path / "primary"),
+            "prefix": "tenant-a/",
         },
         {
             "name": "local-archive",
@@ -100,6 +101,17 @@ def test_storage_configuration_and_nested_secrets_are_immutable(
         settings.storage.targets[0].config.root = tmp_path  # type: ignore[misc]
     with pytest.raises(AttributeError):
         settings.database_url._SecretValue__value = "modified"  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        del settings.database_url._SecretValue__value  # type: ignore[attr-defined]
+
+    storage = create_storage_api(settings.storage)
+    try:
+        with pytest.raises(AttributeError, match="immutable"):
+            storage._default_target = "local-archive"  # type: ignore[misc]
+    finally:
+        import asyncio
+
+        asyncio.run(storage.close())
 
 
 def test_storage_backup_configuration_rejects_source_as_destination(

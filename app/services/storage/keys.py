@@ -13,7 +13,7 @@ def normalize_key(value: str, *, allow_empty: bool = False) -> str:
     if value.startswith("/") or "\\" in value or "\x00" in value:
         raise ValueError("Storage object keys must be non-empty relative POSIX paths")
     if allow_empty:
-        value = value.rstrip("/")
+        value = value[:-1] if value.endswith("/") else value
         if value == "":
             return ""
     if not value:

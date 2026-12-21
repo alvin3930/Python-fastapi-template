@@ -48,6 +48,9 @@ class SecretValue:
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("SecretValue instances are immutable")
 
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("SecretValue instances are immutable")
+
     def reveal(self) -> str:
         return self.__value
 
@@ -246,7 +249,8 @@ def _storage_prefix(value: str | None, provider: str) -> str:
         return ""
     if value.startswith("/") or "\\" in value or "\x00" in value:
         raise ValueError(f"Storage provider {provider!r} prefix must be a relative POSIX path")
-    parts = value.rstrip("/").split("/")
+    normalized = value[:-1] if value.endswith("/") else value
+    parts = normalized.split("/")
     if any(part in {"", ".", ".."} for part in parts):
         raise ValueError(f"Storage provider {provider!r} prefix contains an unsafe path segment")
     return "/".join(parts)
@@ -256,8 +260,19 @@ def _storage_endpoint(value: str, provider: str, field_name: str = "endpoint_url
     parsed = urlsplit(value)
     if parsed.scheme not in {"https", "http"} or not parsed.hostname:
         raise ValueError(f"Storage provider {provider!r} {field_name} must be an absolute HTTP(S) URL")
-    if parsed.username is not None or parsed.password is not None or parsed.fragment:
-        raise ValueError(f"Storage provider {provider!r} {field_name} cannot contain URL credentials/fragments")
+    if (
+        parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or parsed.query
+    ):
+        raise ValueError(
+            f"Storage provider {provider!r} {field_name} cannot contain URL credentials, "
+            "queries, or fragments; configure SAS tokens or credentials separately"
+        )
+    environment = _env("APP_ENV", "development").lower()
+    if parsed.scheme != "https" and environment not in {"development", "test"}:
+        raise ValueError(f"Storage provider {provider!r} requires HTTPS endpoints outside development")
     return value.rstrip("/")
 
 

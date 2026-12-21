@@ -27,7 +27,23 @@ from app.services.storage.supabase import SupabaseStorage
 class StorageAPI:
     """Immutable target registry with explicit runtime target selection."""
 
-    __slots__ = ("_backends", "_default_target", "_jobs", "_transfer_concurrency")
+    __slots__ = (
+        "_backends",
+        "_default_target",
+        "_jobs",
+        "_transfer_concurrency",
+        "_sealed",
+    )
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if getattr(self, "_sealed", False):
+            raise AttributeError("StorageAPI runtime configuration is immutable")
+        object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if getattr(self, "_sealed", False):
+            raise AttributeError("StorageAPI runtime configuration is immutable")
+        object.__delattr__(self, name)
 
     def __init__(
         self,
@@ -45,6 +61,7 @@ class StorageAPI:
         self._default_target = default_target
         self._jobs = MappingProxyType({job.name: job for job in backup_jobs})
         self._transfer_concurrency = transfer_concurrency
+        object.__setattr__(self, "_sealed", True)
 
     @property
     def targets(self) -> tuple[str, ...]:
