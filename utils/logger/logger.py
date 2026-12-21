@@ -5,8 +5,8 @@ import os
 import re
 import sys
 import threading
-from datetime import datetime, timezone
-from enum import Enum, IntEnum
+from datetime import UTC, datetime
+from enum import IntEnum, StrEnum
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, TextIO
@@ -23,7 +23,7 @@ class LogLevel(IntEnum):
     CRITICAL = logging.CRITICAL
 
 
-class Color(str, Enum):
+class Color(StrEnum):
     BLACK = "30"
     RED = "31"
     GREEN = "32"
@@ -42,7 +42,7 @@ class Color(str, Enum):
     BRIGHT_WHITE = "97"
 
 
-class TextStyle(str, Enum):
+class TextStyle(StrEnum):
     BOLD = "1"
     DIM = "2"
     ITALIC = "3"
@@ -52,7 +52,7 @@ class TextStyle(str, Enum):
     STRIKETHROUGH = "9"
 
 
-class STYLE(str, Enum):
+class STYLE(StrEnum):
     reset = "0"
     bold = "1"
     mute = "2"
@@ -99,7 +99,7 @@ class _EventQueueHandler(logging.Handler):
         if getattr(record, "redact_secrets", True) and isinstance(attributes, dict):
             attributes = _redact_attributes(attributes)
         event = {
-            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
