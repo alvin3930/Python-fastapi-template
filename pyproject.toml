@@ -25,6 +25,12 @@ postgres = [
   "pg8000>=1.31.0",
 ]
 analytics = ["pyarrow>=25.0.0"]
+storage-aws = ["boto3>=1.35,<2"]
+storage-supabase = ["boto3>=1.35,<2"]
+storage-azure-blob = ["azure-storage-blob>=12.24,<13"]
+storage-azure-files = ["azure-storage-file-share>=12.20,<13"]
+storage-azure-identity = ["azure-identity>=1.19,<2"]
+storage-gcp = ["google-cloud-storage>=2.18,<4"]
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=1.0",

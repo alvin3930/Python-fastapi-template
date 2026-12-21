@@ -55,6 +55,17 @@ app/
     engine_maker/           # Async and sync engine factories
     entities/               # User, password, identity, session, token models
     session_maker/          # Async and sync session factories
+    services/
+      auth/                 # Authentication workflows
+      email/                # SMTP and encrypted delivery outbox
+      runtime/              # MemoryStore and maintenance tasks
+      storage/              # Named local/cloud targets and backup router
+        local/
+        aws_s3/
+        azure_blob/
+        azure_files/
+        gcp/
+        supabase/
   security/
     passwords.py            # Bounded Argon2id operations
     tokens.py               # JWT and opaque token primitives
@@ -232,7 +243,83 @@ For authenticated SMTP, configure both `SMTP_USERNAME` and `SMTP_PASSWORD`. Use 
 
 For staging/production, `SMTP_HOST` and `EMAIL_OUTBOX_ENCRYPTION_KEY` are mandatory because verification and password recovery depend on email delivery. Production and staging also require PostgreSQL (`asyncpg` for the ASGI application and `pg8000` for Alembic), HTTPS frontend/CORS origins, explicit hosts/proxy IPs, and independent 64+ byte JWT and CSRF secrets. Use a deployment `AUTH_FRONTEND_BASE_URL` with HTTPS. Email templates are intentionally plain text and contain no external tracking pixels.
 
-## 7. Production configuration checklist
+## 7. Multi-provider file/object storage
+
+Storage is an optional service. All storage settings are declared in `app/config.py`, parsed once at startup, validated, and held in frozen dataclasses. Secrets are wrapped in immutable, repr-redacted values. Changing environment variables after startup has no effect; restart the process to apply configuration changes.
+
+The provider adapters live independently under `app/services/storage/`:
+
+| Provider | Adapter folder | Optional install extra |
+|---|---|---|
+| Local filesystem | `local/` | None |
+| AWS S3 | `aws_s3/` | `storage-aws` |
+| Azure Blob Storage | `azure_blob/` | `storage-azure-blob` |
+| Azure Files | `azure_files/` | `storage-azure-files` |
+| Google Cloud Storage | `gcp/` | `storage-gcp` |
+| Supabase Storage S3-compatible API | `supabase/` | `storage-supabase` |
+
+Azure managed/default identity support additionally requires `storage-azure-identity`. AWS can use its normal credential chain (including IAM roles); GCP can use Application Default Credentials or a service-account file/JSON value; Azure supports connection strings, account keys, SAS tokens, or DefaultAzureCredential. Supabase uses its S3 endpoint and S3 access/secret keys. It does not require the Supabase Python SDK.
+
+### Named targets and .env configuration
+
+Set `STORAGE_ENABLED=true`, then define `STORAGE_TARGETS_JSON` as a JSON array. Every entry has a unique lowercase `name`, a `provider`, and that provider's options. This allows multiple buckets, containers, shares, or local roots from the same provider in one process. Select the default with `STORAGE_DEFAULT_TARGET`; any operation can override it by target name.
+
+Example:
+
+```dotenv
+STORAGE_ENABLED=true
+STORAGE_DEFAULT_TARGET=local-main
+STORAGE_TRANSFER_CONCURRENCY=4
+STORAGE_TARGETS_JSON='[
+  {"name":"local-main","provider":"local","root":"./var/storage"},
+  {"name":"aws-media","provider":"aws_s3","bucket":"my-media","region":"ap-south-1","access_key_id_env":"AWS_STORAGE_ACCESS_KEY_ID","secret_access_key_env":"AWS_STORAGE_SECRET_ACCESS_KEY","prefix":"media"},
+  {"name":"supabase-copy","provider":"supabase","bucket":"archive","endpoint_url":"https://PROJECT_REF.storage.supabase.co/storage/v1/s3","region":"ap-south-1","access_key_id_env":"SUPABASE_S3_ACCESS_KEY_ID","secret_access_key_env":"SUPABASE_S3_SECRET_ACCESS_KEY"}
+]'
+STORAGE_BACKUP_JOBS_JSON='[
+  {"name":"media-replica","source":"aws-media","destinations":["local-main","supabase-copy"],"prefix":"","interval_seconds":86400}
+]'
+```
+
+Credential fields accept either a literal value (use only for local development) or an `*_env` field naming an environment variable that is injected before the application starts. Supabase defaults to path-style S3 addressing (the recommended S3-compatible configuration) and also accepts an optional `session_token`/`session_token_env`. For example, `"secret_access_key_env":"AWS_STORAGE_SECRET_ACCESS_KEY"` reads the secret from that environment variable. Do not commit cloud credentials or production `.env` files.
+
+Install only the provider packages you use. For example:
+
+```bash
+uv sync --extra postgres --extra dev --extra storage-aws --extra storage-azure-blob
+```
+
+The provider modules import their cloud SDKs lazily. If you remove a provider folder, also remove its import and factory entry from `app/services/storage/storage_api.py`; remove its optional extra from your installation command. The shared interfaces, key validation, replication code, and `app/config.py` settings types remain common. Keep `s3_compatible.py` while either AWS S3 or Supabase is enabled.
+
+### Runtime routing
+
+The application creates `app.state.storage` during lifespan startup when storage is enabled. It exposes:
+
+- `upload_file(source_path, object_key, target="aws-media")`
+- `download_file(object_key, destination_path, target="aws-media")`
+- `delete_file(object_key, target="aws-media")`
+- `exists(object_key, target="aws-media")`
+- `list_objects(target="aws-media", prefix="media/")`
+- `backup_file(key, source="aws-media", destinations=("local-main", "supabase-copy"))`
+- `backup_prefix(source="aws-media", prefix="media", destinations=("local-main", "supabase-copy"))`
+
+Omit `target` on ordinary operations to use `STORAGE_DEFAULT_TARGET`. Object keys are relative POSIX paths; absolute paths, backslashes, and `..` traversal segments are rejected. A target's configured `prefix` is applied transparently, so code uses the same logical key regardless of provider.
+
+A configured backup job runs in the existing in-process `AsyncTaskRegistry` at its `interval_seconds` cadence. It does not start an extra worker process or a new GitHub Actions workflow. Trigger the same configured job immediately with:
+
+```python
+report = await app.state.storage.run_backup_job_once("media-replica")
+if report.failures:
+    # Inspect the sanitized failure entries; do not log cloud credentials.
+    ...
+```
+
+Ad hoc one-time replication is also available through `backup_file` and `backup_prefix`. The result reports objects discovered, successful destination uploads, and sanitized failures. Backup copies are bounded by `STORAGE_TRANSFER_CONCURRENCY`.
+
+**Transfer semantics:** replication downloads each source object to a temporary file on the application host, then uploads that file to each destination. This avoids holding whole objects in RAM and lets providers interoperate, but uses local temporary disk, network bandwidth, and application I/O. Ensure the host has enough free disk space for concurrent in-flight objects. Temporary files are removed after each copy. Replication is not an atomic cross-provider transaction: a destination can succeed while another fails, and rerunning the job safely overwrites the same object key. For a consistent backup of files that are actively changing, use immutable/versioned object names or take an application-level snapshot first.
+
+Local storage resolves object keys under its configured root and rejects path traversal and symlink escapes. Cloud provider credentials and endpoint configuration are never read directly from environment variables by the adapters; they arrive through the immutable settings model in `app/config.py`.
+
+## 8. Production configuration checklist
 
 At minimum:
 
@@ -261,7 +348,7 @@ Use a managed secret store or orchestrator secret injection for real credentials
 
 Deploy behind TLS termination and configure `FORWARDED_ALLOW_IPS` with only the actual trusted proxy addresses. Do not use `*` for forwarded IPs in production. The proxy should enforce connection/request limits and distributed rate limits before requests reach this process.
 
-## 8. Tests and schema verification
+## 9. Tests and schema verification
 
 GitHub Actions runs the same core checks on CPython 3.14 free-threaded: dependency/GIL preflight, Ruff, pytest, Alembic upgrade, and migration drift validation. The workflow intentionally fails if a required native extension re-enables the GIL.
 
@@ -273,7 +360,7 @@ uv run alembic check
 
 The async auth-service integration tests use `aiosqlite` (a required runtime dependency). They cover registration, verification, case-insensitive email normalization, login, refresh rotation, session-family revocation, password reset, password update, and encrypted outbox payload handling. Run the suite and migration checks on the exact Python 3.14t deployment image before release.
 
-## 9. Free-threading status and limitations
+## 10. Free-threading status and limitations
 
 CPython 3.14's free-threaded build is an officially supported optional interpreter build, but importing a C extension that does not declare free-threading support can automatically enable the GIL. The startup checker verifies the interpreter before and after importing the required package set. The project's locks, bounded queues, session-per-request discipline, and single-process ownership are designed to avoid reliance on implicit GIL serialization.
 

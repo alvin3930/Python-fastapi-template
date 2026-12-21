@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
+import json
 import math
 import os
 import re
@@ -37,12 +38,15 @@ if Path(".env").is_file():
 
 
 class SecretValue:
-    """Secret wrapper that avoids accidental exposure through repr/str."""
+    """Immutable secret wrapper that avoids accidental exposure through repr/str."""
 
     __slots__ = ("__value",)
 
     def __init__(self, value: str) -> None:
-        self.__value = value
+        object.__setattr__(self, "_SecretValue__value", value)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("SecretValue instances are immutable")
 
     def reveal(self) -> str:
         return self.__value
@@ -93,6 +97,368 @@ def _float(name: str, default: float, *, minimum: float = 0.0) -> float:
 def _csv(name: str, default: str = "") -> tuple[str, ...]:
     raw = _env(name, default)
     return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
+@dataclass(frozen=True, slots=True)
+class LocalStorageConfig:
+    root: Path
+    prefix: str
+
+
+@dataclass(frozen=True, slots=True)
+class AWSS3StorageConfig:
+    bucket: str
+    region: str
+    endpoint_url: str | None
+    access_key_id: SecretValue | None = field(repr=False)
+    secret_access_key: SecretValue | None = field(repr=False)
+    session_token: SecretValue | None = field(repr=False)
+    prefix: str
+    addressing_style: str
+
+
+@dataclass(frozen=True, slots=True)
+class SupabaseStorageConfig:
+    bucket: str
+    region: str
+    endpoint_url: str
+    access_key_id: SecretValue = field(repr=False)
+    secret_access_key: SecretValue = field(repr=False)
+    session_token: SecretValue | None = field(repr=False)
+    prefix: str
+    addressing_style: str
+
+
+@dataclass(frozen=True, slots=True)
+class AzureBlobStorageConfig:
+    container_name: str
+    account_url: str | None
+    connection_string: SecretValue | None = field(repr=False)
+    account_key: SecretValue | None = field(repr=False)
+    sas_token: SecretValue | None = field(repr=False)
+    use_default_credential: bool
+    create_container_if_missing: bool
+    prefix: str
+
+
+@dataclass(frozen=True, slots=True)
+class AzureFilesStorageConfig:
+    share_name: str
+    account_url: str | None
+    connection_string: SecretValue | None = field(repr=False)
+    account_key: SecretValue | None = field(repr=False)
+    sas_token: SecretValue | None = field(repr=False)
+    use_default_credential: bool
+    directory_name: str
+    prefix: str
+
+
+@dataclass(frozen=True, slots=True)
+class GCPStorageConfig:
+    bucket: str
+    project: str | None
+    credentials_file: Path | None
+    credentials_json: SecretValue | None = field(repr=False)
+    prefix: str
+
+
+StorageProviderConfig = (
+    LocalStorageConfig
+    | AWSS3StorageConfig
+    | SupabaseStorageConfig
+    | AzureBlobStorageConfig
+    | AzureFilesStorageConfig
+    | GCPStorageConfig
+)
+
+
+@dataclass(frozen=True, slots=True)
+class StorageTarget:
+    name: str
+    provider: str
+    config: StorageProviderConfig
+
+
+@dataclass(frozen=True, slots=True)
+class StorageBackupJob:
+    name: str
+    source: str
+    destinations: tuple[str, ...]
+    prefix: str
+    interval_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class Storage:
+    """All storage configuration is captured once and frozen at process startup."""
+
+    enabled: bool
+    default_target: str | None
+    targets: tuple[StorageTarget, ...]
+    backup_jobs: tuple[StorageBackupJob, ...]
+    transfer_concurrency: int
+
+
+def _storage_string(
+    item: dict[str, object], key: str, provider: str, *, default: str | None = None,
+    required: bool = False
+) -> str | None:
+    value = item.get(key, default)
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Storage provider {provider!r} requires a non-empty {key!r}")
+    return value.strip()
+
+
+def _storage_secret(
+    item: dict[str, object], key: str, provider: str, *, required: bool = False
+) -> SecretValue | None:
+    env_key = item.get(f"{key}_env")
+    if env_key is not None:
+        if not isinstance(env_key, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", env_key):
+            raise ValueError(f"Storage provider {provider!r} has an invalid {key}_env reference")
+        value = os.environ.get(env_key)
+        if value is None or value == "":
+            raise ValueError(
+                f"Storage provider {provider!r} requires environment variable {env_key}"
+            )
+        return SecretValue(value)
+    value = item.get(key)
+    if value is None or value == "":
+        if required:
+            raise ValueError(f"Storage provider {provider!r} requires secret {key!r}")
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"Storage provider {provider!r} secret {key!r} must be a string")
+    return SecretValue(value)
+
+
+def _storage_bool(item: dict[str, object], key: str, provider: str, default: bool = False) -> bool:
+    value = item.get(key, default)
+    if isinstance(value, bool):
+        return value
+    raise ValueError(f"Storage provider {provider!r} field {key!r} must be a boolean")
+
+
+def _storage_prefix(value: str | None, provider: str) -> str:
+    if value is None or value == "":
+        return ""
+    if value.startswith("/") or "\\" in value or "\x00" in value:
+        raise ValueError(f"Storage provider {provider!r} prefix must be a relative POSIX path")
+    parts = value.rstrip("/").split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ValueError(f"Storage provider {provider!r} prefix contains an unsafe path segment")
+    return "/".join(parts)
+
+
+def _storage_endpoint(value: str, provider: str, field_name: str = "endpoint_url") -> str:
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise ValueError(f"Storage provider {provider!r} {field_name} must be an absolute HTTP(S) URL")
+    if parsed.username is not None or parsed.password is not None or parsed.fragment:
+        raise ValueError(f"Storage provider {provider!r} {field_name} cannot contain URL credentials/fragments")
+    return value.rstrip("/")
+
+
+def _parse_storage_target(item: object) -> StorageTarget:
+    if not isinstance(item, dict):
+        raise ValueError("Each STORAGE_TARGETS_JSON entry must be a JSON object")
+    name = item.get("name")
+    provider = item.get("provider")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,62}", name):
+        raise ValueError("Storage target names must be lowercase identifiers (1-63 chars)")
+    if not isinstance(provider, str):
+        raise ValueError(f"Storage target {name!r} requires a provider")
+    provider = provider.strip().lower()
+    prefix = _storage_prefix(item.get("prefix") if isinstance(item.get("prefix"), str) else None, provider)
+
+    if provider == "local":
+        root = _storage_string(item, "root", provider, default="./var/storage", required=True)
+        config: StorageProviderConfig = LocalStorageConfig(
+            root=Path(root).expanduser(), prefix=prefix
+        )
+    elif provider == "aws_s3":
+        bucket = _storage_string(item, "bucket", provider, required=True)
+        region = _storage_string(item, "region", provider, required=True)
+        endpoint = _storage_string(item, "endpoint_url", provider)
+        access_key = _storage_secret(item, "access_key_id", provider)
+        secret_key = _storage_secret(item, "secret_access_key", provider)
+        session_token = _storage_secret(item, "session_token", provider)
+        if bool(access_key) != bool(secret_key):
+            raise ValueError("AWS S3 access_key_id and secret_access_key must be set together")
+        if session_token and not access_key:
+            raise ValueError("AWS S3 session_token requires explicit access/secret keys")
+        addressing = _storage_string(item, "addressing_style", provider, default="auto")
+        if addressing not in {"auto", "path", "virtual"}:
+            raise ValueError("AWS S3 addressing_style must be auto, path, or virtual")
+        config = AWSS3StorageConfig(
+            bucket=bucket, region=region,
+            endpoint_url=_storage_endpoint(endpoint, provider) if endpoint else None,
+            access_key_id=access_key, secret_access_key=secret_key, session_token=session_token,
+            prefix=prefix, addressing_style=addressing,
+        )
+    elif provider == "supabase":
+        bucket = _storage_string(item, "bucket", provider, required=True)
+        region = _storage_string(item, "region", provider, required=True)
+        endpoint = _storage_endpoint(
+            _storage_string(item, "endpoint_url", provider, required=True), provider
+        )
+        access_key = _storage_secret(item, "access_key_id", provider, required=True)
+        secret_key = _storage_secret(item, "secret_access_key", provider, required=True)
+        session_token = _storage_secret(item, "session_token", provider)
+        addressing = _storage_string(item, "addressing_style", provider, default="path")
+        if addressing not in {"auto", "path", "virtual"}:
+            raise ValueError("Supabase S3 addressing_style must be auto, path, or virtual")
+        config = SupabaseStorageConfig(
+            bucket=bucket, region=region, endpoint_url=endpoint,
+            access_key_id=access_key, secret_access_key=secret_key,
+            session_token=session_token, prefix=prefix, addressing_style=addressing,
+        )
+    elif provider in {"azure_blob", "azure_files"}:
+        connection = _storage_secret(item, "connection_string", provider)
+        account_url = _storage_string(item, "account_url", provider)
+        account_key = _storage_secret(item, "account_key", provider)
+        sas_token = _storage_secret(item, "sas_token", provider)
+        use_default = _storage_bool(item, "use_default_credential", provider, False)
+        auth_methods = sum(bool(value) for value in (connection, account_key, sas_token, use_default))
+        if auth_methods != 1:
+            raise ValueError(
+                f"Azure provider {provider!r} requires exactly one of connection_string, "
+                "account_key, sas_token, or use_default_credential=true"
+            )
+        if not connection:
+            account_url = _storage_endpoint(
+                _storage_string(item, "account_url", provider, required=True),
+                provider, "account_url"
+            )
+        elif account_url:
+            account_url = _storage_endpoint(account_url, provider, "account_url")
+        if provider == "azure_blob":
+            container = _storage_string(item, "container_name", provider, required=True)
+            config = AzureBlobStorageConfig(
+                container_name=container, account_url=account_url, connection_string=connection,
+                account_key=account_key, sas_token=sas_token,
+                use_default_credential=use_default,
+                create_container_if_missing=_storage_bool(
+                    item, "create_container_if_missing", provider, False
+                ),
+                prefix=prefix,
+            )
+        else:
+            share = _storage_string(item, "share_name", provider, required=True)
+            directory = _storage_prefix(
+                _storage_string(item, "directory_name", provider, default="") or "", provider
+            )
+            config = AzureFilesStorageConfig(
+                share_name=share, account_url=account_url, connection_string=connection,
+                account_key=account_key, sas_token=sas_token,
+                use_default_credential=use_default, directory_name=directory, prefix=prefix,
+            )
+    elif provider == "gcp":
+        bucket = _storage_string(item, "bucket", provider, required=True)
+        project = _storage_string(item, "project", provider)
+        credentials_file_raw = _storage_string(item, "credentials_file", provider)
+        credentials_json = _storage_secret(item, "credentials_json", provider)
+        if credentials_file_raw and credentials_json:
+            raise ValueError("GCP credentials_file and credentials_json are mutually exclusive")
+        if credentials_json:
+            try:
+                credentials_value = json.loads(credentials_json.reveal())
+            except json.JSONDecodeError as exc:
+                raise ValueError("GCP credentials_json must contain valid service-account JSON") from exc
+            if not isinstance(credentials_value, dict):
+                raise ValueError("GCP credentials_json must contain a JSON object")
+        config = GCPStorageConfig(
+            bucket=bucket, project=project,
+            credentials_file=Path(credentials_file_raw).expanduser() if credentials_file_raw else None,
+            credentials_json=credentials_json, prefix=prefix,
+        )
+    else:
+        raise ValueError(
+            f"Unsupported storage provider {provider!r}; expected local, aws_s3, azure_blob, "
+            "azure_files, gcp, or supabase"
+        )
+    return StorageTarget(name=name, provider=provider, config=config)
+
+
+def _storage_from_environment() -> Storage:
+    enabled = _bool("STORAGE_ENABLED", False)
+    try:
+        target_values = json.loads(_env("STORAGE_TARGETS_JSON", "[]"))
+    except json.JSONDecodeError as exc:
+        raise ValueError("STORAGE_TARGETS_JSON must be valid JSON") from exc
+    if not isinstance(target_values, list):
+        raise ValueError("STORAGE_TARGETS_JSON must be a JSON array")
+    targets = tuple(_parse_storage_target(item) for item in target_values)
+    target_names = tuple(target.name for target in targets)
+    if len(set(target_names)) != len(target_names):
+        raise ValueError("Storage target names must be unique")
+
+    default_target = _env("STORAGE_DEFAULT_TARGET", "") or None
+    if enabled:
+        if not targets:
+            raise ValueError("STORAGE_ENABLED=true requires at least one storage target")
+        if default_target is None:
+            default_target = targets[0].name
+        if default_target not in target_names:
+            raise ValueError("STORAGE_DEFAULT_TARGET must name a configured storage target")
+
+    try:
+        job_values = json.loads(_env("STORAGE_BACKUP_JOBS_JSON", "[]"))
+    except json.JSONDecodeError as exc:
+        raise ValueError("STORAGE_BACKUP_JOBS_JSON must be valid JSON") from exc
+    if not isinstance(job_values, list):
+        raise ValueError("STORAGE_BACKUP_JOBS_JSON must be a JSON array")
+    jobs: list[StorageBackupJob] = []
+    job_names: set[str] = set()
+    for item in job_values:
+        if not isinstance(item, dict):
+            raise ValueError("Each storage backup job must be a JSON object")
+        name = item.get("name")
+        source = item.get("source")
+        destinations = item.get("destinations")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,62}", name):
+            raise ValueError("Storage backup job names must be lowercase identifiers")
+        if name in job_names:
+            raise ValueError(f"Duplicate storage backup job name {name!r}")
+        if not isinstance(source, str) or source not in target_names:
+            raise ValueError(f"Storage backup job {name!r} has an unknown source target")
+        if (
+            not isinstance(destinations, list)
+            or not destinations
+            or any(not isinstance(value, str) or value not in target_names for value in destinations)
+        ):
+            raise ValueError(f"Storage backup job {name!r} requires valid destination targets")
+        if source in destinations or len(set(destinations)) != len(destinations):
+            raise ValueError(f"Storage backup job {name!r} destinations must be unique and not its source")
+        interval = item.get("interval_seconds", 86400)
+        if isinstance(interval, bool) or not isinstance(interval, int) or interval < 30:
+            raise ValueError(f"Storage backup job {name!r} interval_seconds must be >= 30")
+        prefix_value = item.get("prefix", "")
+        if not isinstance(prefix_value, str):
+            raise ValueError(f"Storage backup job {name!r} prefix must be a string")
+        prefix = _storage_prefix(prefix_value, "backup job")
+        jobs.append(
+            StorageBackupJob(
+                name=name, source=source, destinations=tuple(destinations),
+                prefix=prefix, interval_seconds=interval,
+            )
+        )
+        job_names.add(name)
+    if jobs and not enabled:
+        raise ValueError("STORAGE_BACKUP_JOBS_JSON requires STORAGE_ENABLED=true")
+
+    concurrency = _int("STORAGE_TRANSFER_CONCURRENCY", 4, minimum=1)
+    if concurrency > 64:
+        raise ValueError("STORAGE_TRANSFER_CONCURRENCY must be <= 64")
+    return Storage(
+        enabled=enabled,
+        default_target=default_target,
+        targets=targets,
+        backup_jobs=tuple(jobs),
+        transfer_concurrency=concurrency,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +559,7 @@ class Settings:
     smtp_timeout_seconds: float
     email_outbox_encryption_key: SecretValue = field(repr=False)
     email_outbox_poll_interval_seconds: float
+    storage: Storage
 
     @classmethod
     def from_environment(cls) -> Settings:
@@ -413,6 +780,8 @@ class Settings:
                     "FORWARDED_ALLOW_IPS must contain explicit IP addresses/CIDR ranges"
                 ) from exc
 
+        storage_settings = _storage_from_environment()
+
         return cls(
             environment=environment,
             app_name=_env("APP_NAME", "FastAPI Kernel"),
@@ -509,6 +878,7 @@ class Settings:
             email_outbox_poll_interval_seconds=_float(
                 "EMAIL_OUTBOX_POLL_INTERVAL_SECONDS", 5.0, minimum=1.0
             ),
+            storage=storage_settings,
         )
 
 

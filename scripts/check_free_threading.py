@@ -65,6 +65,37 @@ def main() -> int:
         if enabled:
             print(f"ERROR: optional module {module_name!r} enabled the GIL.")
             return 1
+
+    from app.config import get_settings
+
+    settings = get_settings()
+    provider_modules = {
+        "aws_s3": ("boto3",),
+        "supabase": ("boto3",),
+        "azure_blob": ("azure.storage.blob",),
+        "azure_files": ("azure.storage.fileshare",),
+        "gcp": ("google.cloud.storage",),
+    }
+    configured_modules: list[str] = []
+    if settings.storage.enabled:
+        for target in settings.storage.targets:
+            configured_modules.extend(provider_modules.get(target.provider, ()))
+            if target.provider in {"azure_blob", "azure_files"} and target.config.use_default_credential:
+                configured_modules.append("azure.identity")
+    for module_name in dict.fromkeys(configured_modules):
+        try:
+            importlib.import_module(module_name)
+        except ImportError as exc:
+            print(
+                f"ERROR: configured storage provider requires optional module "
+                f"{module_name!r}: {exc}"
+            )
+            return 1
+        enabled = gil_enabled()
+        print(f"{module_name}: configured provider imported; GIL enabled={enabled}")
+        if enabled:
+            print(f"ERROR: importing configured storage module {module_name!r} enabled the GIL.")
+            return 1
     from argon2 import PasswordHasher
 
     hasher = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1)

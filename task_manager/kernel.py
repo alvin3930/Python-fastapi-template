@@ -108,10 +108,24 @@ class KernelSupervisor:
         # already been checked. Check asyncpg only when it is the configured DB driver.
         from app.config import get_settings
 
-        database_url = get_settings().database_url.reveal()
+        settings = get_settings()
+        database_url = settings.database_url.reveal()
         optional_modules = ["pyarrow"]
         if database_url.startswith(("postgresql+asyncpg:", "postgres+asyncpg:")):
             optional_modules.append("asyncpg")
+        if settings.storage.enabled:
+            provider_modules = {
+                "aws_s3": ("boto3",),
+                "supabase": ("boto3",),
+                "azure_blob": ("azure.storage.blob",),
+                "azure_files": ("azure.storage.fileshare",),
+                "gcp": ("google.cloud.storage",),
+            }
+            for target in settings.storage.targets:
+                optional_modules.extend(provider_modules.get(target.provider, ()))
+                if target.provider in {"azure_blob", "azure_files"} and target.config.use_default_credential:
+                    optional_modules.append("azure.identity")
+        optional_modules = list(dict.fromkeys(optional_modules))
         for module_name in optional_modules:
             try:
                 importlib.import_module(module_name)
@@ -119,6 +133,10 @@ class KernelSupervisor:
                 if module_name == "asyncpg":
                     raise RuntimeError(
                         "The configured PostgreSQL async driver 'asyncpg' is not installed"
+                    ) from err
+                if module_name != "pyarrow":
+                    raise RuntimeError(
+                        f"Configured storage provider requires optional dependency module {module_name!r}"
                     ) from err
                 continue
             if _gil_enabled():

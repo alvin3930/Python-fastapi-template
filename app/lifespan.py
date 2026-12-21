@@ -21,6 +21,7 @@ from app.database.session_maker.async_session import (
 )
 from app.database.session_maker.sync_session import reset_sync_sessionmaker
 from app.services.email.outbox_worker import deliver_email_outbox_batch
+from app.services.storage.storage_api import create_storage_api
 from app.services.runtime.memory_store import memory_store
 from app.services.runtime.task_registry import AsyncTaskRegistry
 from utils.logger import custom_print, log_event
@@ -53,6 +54,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await connection.execute(text("SELECT 1"))
 
     registry = AsyncTaskRegistry()
+    storage_api = create_storage_api(settings.storage) if settings.storage.enabled else None
+    app.state.storage = storage_api
     registry.add_periodic(
         "memory-prune",
         _prune_memory,
@@ -71,6 +74,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             interval_seconds=settings.email_outbox_poll_interval_seconds,
             run_immediately=True,
         )
+    if storage_api is not None:
+        for backup_job in settings.storage.backup_jobs:
+            async def run_storage_backup(job_name: str = backup_job.name) -> None:
+                report = await storage_api.run_backup_job(job_name)
+                log_event(
+                    "storage.backup.completed",
+                    tag="STORAGE",
+                    attributes={
+                        "job": job_name,
+                        "objects_discovered": report.objects_discovered,
+                        "uploads_succeeded": report.uploads_succeeded,
+                        "failure_count": len(report.failures),
+                    },
+                )
+
+            registry.add_periodic(
+                f"storage-backup:{backup_job.name}",
+                run_storage_backup,
+                interval_seconds=backup_job.interval_seconds,
+                run_immediately=False,
+            )
+
     app.state.task_registry = registry
     app.state.memory_store = memory_store
     log_event("application.startup.complete", tag="LIFESPAN")
@@ -80,6 +105,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         log_event("application.shutdown.begin", tag="LIFESPAN")
         await registry.close(timeout_seconds=min(5.0, settings.shutdown_timeout_seconds))
+        if storage_api is not None:
+            try:
+                await storage_api.close()
+            except Exception as exc:
+                custom_print(
+                    f"storage shutdown encountered an error: {type(exc).__name__}",
+                    level="ERROR",
+                    tag="STORAGE",
+                )
         if settings.shutdown_snapshot_enabled:
             try:
                 saved = memory_store.checkpoint(settings.shutdown_snapshot_path)
