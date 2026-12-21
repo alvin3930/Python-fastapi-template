@@ -265,7 +265,7 @@ def _caller_location() -> tuple[str, int]:
                 filename = frame.f_code.co_filename
                 try:
                     filename = os.path.relpath(filename, os.getcwd())
-                except OSError, ValueError:
+                except (OSError, ValueError):
                     pass
                 return filename.replace(os.sep, "/"), frame.f_lineno
             frame = frame.f_back

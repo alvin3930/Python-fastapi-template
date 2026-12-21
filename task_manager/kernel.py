@@ -180,14 +180,14 @@ class KernelSupervisor:
             try:
                 self._signal_handlers[int(signum)] = signal.getsignal(signum)
                 signal.signal(signum, self._handle_signal)
-            except OSError, ValueError:
+            except (OSError, ValueError):
                 continue
 
     def _restore_signal_handlers(self) -> None:
         for signum, handler in self._signal_handlers.items():
             try:
                 signal.signal(signum, handler)
-            except OSError, ValueError:
+            except (OSError, ValueError):
                 pass
         self._signal_handlers.clear()
 

@@ -84,7 +84,7 @@ class MemoryStore:
                     continue
                 try:
                     json.dumps(entry.value, separators=(",", ":"))
-                except TypeError, ValueError:
+                except (TypeError, ValueError):
                     continue
                 remaining = None if entry.expires_at is None else max(0.0, entry.expires_at - now)
                 serializable[key] = {"value": entry.value, "remaining_ttl": remaining}

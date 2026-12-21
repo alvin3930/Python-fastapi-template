@@ -28,7 +28,7 @@ def validate_csrf_token(
     try:
         timestamp, nonce, supplied_signature = cookie_token.split(".", 2)
         issued_at = int(timestamp)
-    except ValueError, TypeError:
+    except (ValueError, TypeError):
         return False
     now = int(time.time())
     if issued_at > now + 60 or now - issued_at > settings.csrf_token_ttl_seconds or not nonce:
