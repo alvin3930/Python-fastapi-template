@@ -56,7 +56,7 @@ async def get_current_auth_context(
         ):
             raise InvalidTokenError("Invalid auth version claim")
         auth_version = raw_auth_version
-    except InvalidTokenError, ValueError, TypeError, KeyError:
+    except (InvalidTokenError, ValueError, TypeError, KeyError):
         raise _unauthorized() from None
 
     now = datetime.now(UTC)

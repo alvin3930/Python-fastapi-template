@@ -35,7 +35,7 @@ def _verify_sync(password: str, password_hash: str) -> bool:
     with _HASH_CAPACITY:
         try:
             return _hasher().verify(password_hash, password)
-        except VerifyMismatchError, VerificationError, InvalidHashError:
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
             return False
 
 

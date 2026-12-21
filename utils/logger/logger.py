@@ -378,7 +378,7 @@ def _emit(
     elif len(objects) > 1 and isinstance(objects[0], str) and "%" in objects[0]:
         try:
             message = objects[0] % tuple(objects[1:])
-        except TypeError, ValueError, KeyError:
+        except (TypeError, ValueError, KeyError):
             message = sep.join(str(item) for item in objects)
     else:
         message = sep.join(str(item) for item in objects)
