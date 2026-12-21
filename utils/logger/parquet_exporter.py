@@ -39,7 +39,7 @@ def export_directory(source: Path, destination: Path, *, batch_size: int = 8192)
         line_number = 0
         try:
             with input_file.open("r", encoding="utf-8") as handle:
-                for line_number, line in enumerate(handle, start=1):
+                for line in handle:
                     if not line.strip():
                         continue
                     raw = json.loads(line)
