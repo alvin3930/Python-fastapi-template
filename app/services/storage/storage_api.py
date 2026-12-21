@@ -7,9 +7,9 @@ registry entry when pruning providers from a deployment.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from types import MappingProxyType
 
@@ -144,40 +144,54 @@ class StorageAPI:
         destination_backends = {
             name: self._backend(name) for name in destinations
         }
-        semaphore = asyncio.Semaphore(self._transfer_concurrency)
         failures: list[str] = []
         success_count = 0
         counter_lock = asyncio.Lock()
+        index_lock = asyncio.Lock()
+        next_index = 0
+
+        async def next_object() -> StorageObject | None:
+            nonlocal next_index
+            async with index_lock:
+                if next_index >= len(objects):
+                    return None
+                item = objects[next_index]
+                next_index += 1
+                return item
 
         async def copy_one(item: StorageObject) -> None:
             nonlocal success_count
-            async with semaphore:
-                temporary_dir = Path(await asyncio.to_thread(tempfile.mkdtemp))
-                temporary_file = temporary_dir / "payload"
-                try:
-                    await source_backend.download_file(item.key, temporary_file)
-                    target_key = destination_key or item.key
-                    for destination_name, backend in destination_backends.items():
-                        try:
-                            await backend.upload_file(
-                                temporary_file,
-                                target_key,
-                                content_type=item.content_type,
-                            )
-                            async with counter_lock:
-                                success_count += 1
-                        except Exception as exc:
-                            failures.append(
-                                f"{item.key} -> {destination_name}: {type(exc).__name__}"
-                            )
-                except Exception as exc:
-                    failures.append(
-                        f"{item.key}: source read failed ({type(exc).__name__})"
-                    )
-                finally:
-                    await asyncio.to_thread(shutil.rmtree, temporary_dir, True)
+            temporary_dir = Path(await asyncio.to_thread(tempfile.mkdtemp))
+            temporary_file = temporary_dir / "payload"
+            try:
+                await source_backend.download_file(item.key, temporary_file)
+                target_key = destination_key or item.key
+                for destination_name, backend in destination_backends.items():
+                    try:
+                        await backend.upload_file(
+                            temporary_file,
+                            target_key,
+                            content_type=item.content_type,
+                        )
+                        async with counter_lock:
+                            success_count += 1
+                    except Exception as exc:
+                        failures.append(
+                            f"{item.key} -> {destination_name}: {type(exc).__name__}"
+                        )
+            except Exception as exc:
+                failures.append(
+                    f"{item.key}: source read failed ({type(exc).__name__})"
+                )
+            finally:
+                await asyncio.to_thread(shutil.rmtree, temporary_dir, True)
 
-        await asyncio.gather(*(copy_one(item) for item in objects))
+        async def worker() -> None:
+            while (item := await next_object()) is not None:
+                await copy_one(item)
+
+        worker_count = min(self._transfer_concurrency, len(objects))
+        await asyncio.gather(*(worker() for _ in range(worker_count)))
         return BackupReport(
             source=source,
             destinations=destinations,
@@ -206,7 +220,12 @@ class StorageAPI:
             *(backend.close() for backend in self._backends.values()),
             return_exceptions=True,
         )
-        errors = [result for result in results if isinstance(result, BaseException)]
+        errors = [result for result in results if isinstance(result, Exception)]
+        cancellations = [
+            result for result in results if isinstance(result, asyncio.CancelledError)
+        ]
+        if cancellations:
+            raise cancellations[0]
         if errors:
             raise ExceptionGroup("One or more storage providers failed to close", errors)
 
