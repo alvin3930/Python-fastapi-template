@@ -1,0 +1,57 @@
+name: FastAPI Kernel CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Python 3.14 free-threaded checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          enable-cache: true
+
+      - name: Install Python 3.14 free-threaded and dependencies
+        run: |
+          uv python install 3.14t
+          uv sync --python 3.14t --extra postgres --extra dev
+
+      - name: Verify native dependencies preserve no-GIL execution
+        env:
+          PYTHON_GIL: "0"
+        run: uv run --no-sync python scripts/check_free_threading.py
+
+      - name: Lint
+        run: uv run --no-sync ruff check .
+
+      - name: Test
+        env:
+          PYTHON_GIL: "0"
+        run: uv run --no-sync pytest -q
+
+      - name: Apply and validate database migrations
+        env:
+          APP_ENV: test
+          DATABASE_URL: sqlite+aiosqlite:///./var/ci.db
+          SYNC_DATABASE_URL: sqlite:///./var/ci.db
+        run: |
+          mkdir -p var
+          uv run --no-sync alembic upgrade head
+          uv run --no-sync alembic check
