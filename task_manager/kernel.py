@@ -106,9 +106,9 @@ class KernelSupervisor:
         for module_name in optional_modules:
             try:
                 importlib.import_module(module_name)
-            except ImportError:
+            except ImportError as err:
                 if module_name == "asyncpg":
-                    raise RuntimeError("The configured PostgreSQL async driver 'asyncpg' is not installed")
+                    raise RuntimeError("The configured PostgreSQL async driver 'asyncpg' is not installed") from err
                 continue
             if _gil_enabled():
                 raise RuntimeError(f"Importing optional module {module_name!r} enabled the GIL")
