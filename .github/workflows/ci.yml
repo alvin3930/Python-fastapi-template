@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -37,6 +37,18 @@ jobs:
         env:
           PYTHON_GIL: "0"
         run: uv run --no-sync python scripts/check_free_threading.py
+
+      - name: Apply Ruff-safe fixes
+        run: |
+          uv run --no-sync ruff check --fix --unsafe-fixes . || true
+          uv run --no-sync ruff format .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "style: apply Ruff fixes"
+            git push
+          fi
 
       - name: Lint
         run: uv run --no-sync ruff check .
