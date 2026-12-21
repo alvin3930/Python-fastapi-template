@@ -31,14 +31,14 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     auth_version: Mapped[int] = mapped_column(default=0, server_default=text("0"), nullable=False)
 
     auth_identities: Mapped[list[AuthIdentity]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", lazy="noload"
+        back_populates="user", cascade="all, delete-orphan", lazy="raise_on_sql"
     )
     password_credential: Mapped[PasswordCredential | None] = relationship(
-        back_populates="user", cascade="all, delete-orphan", uselist=False, lazy="noload"
+        back_populates="user", cascade="all, delete-orphan", uselist=False, lazy="raise_on_sql"
     )
     sessions: Mapped[list[AuthSession]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", lazy="noload"
+        back_populates="user", cascade="all, delete-orphan", lazy="raise_on_sql"
     )
     action_tokens: Mapped[list[AuthToken]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", lazy="noload"
+        back_populates="user", cascade="all, delete-orphan", lazy="raise_on_sql"
     )
