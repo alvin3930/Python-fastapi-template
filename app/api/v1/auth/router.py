@@ -119,7 +119,7 @@ async def register(
     )
 
 
-@router.post("/login", response_model=LoginResponse)
+@router.post("/login", response_model=LoginResponse, response_model_exclude_none=True)
 async def login(
     payload: LoginRequest,
     request: Request,
@@ -154,7 +154,7 @@ async def login(
     )
 
 
-@router.post("/refresh", response_model=RefreshResponse)
+@router.post("/refresh", response_model=RefreshResponse, response_model_exclude_none=True)
 async def refresh(
     request: Request,
     response: Response,
