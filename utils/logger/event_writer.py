@@ -5,7 +5,7 @@ import os
 import queue
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +55,7 @@ class EventWriter:
                 self._report_failure(exc)
 
     def _target_for(self, event: dict[str, Any]) -> Path:
-        timestamp = str(event.get("timestamp") or datetime.now(timezone.utc).isoformat())
+        timestamp = str(event.get("timestamp") or datetime.now(UTC).isoformat())
         day = timestamp[:10].replace("-", "")
         return self.directory / f"events-{day}.ndjson"
 
