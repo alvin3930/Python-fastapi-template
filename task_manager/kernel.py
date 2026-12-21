@@ -11,35 +11,63 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
 from types import FrameType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import uvicorn
-
-from app.config import Settings, get_settings
-from app.services.runtime.memory_store import memory_store
-from utils.logger import STYLE, configure_logging, custom_print, log_event, shutdown_logging
+if TYPE_CHECKING:
+    from app.config import Settings
 
 
 class KernelSupervisor:
     """One-process kernel. No public runtime command socket/API is exposed."""
 
     def __init__(self, settings: Settings | None = None) -> None:
-        self.settings = settings or get_settings()
+        self.settings = settings
+        self._memory_store: Any | None = None
+        self._style: Any | None = None
+        self._custom_print: Any | None = None
+        self._log_event: Any | None = None
+        self._configure_logging: Any | None = None
+        self._shutdown_logging: Any | None = None
         self._stop_requested = threading.Event()
         self._ready = threading.Event()
         self._server_stopped = threading.Event()
         self._server_thread: threading.Thread | None = None
-        self._server: uvicorn.Server | None = None
+        self._server: Any | None = None
         self._server_loop: asyncio.AbstractEventLoop | None = None
         self._server_error: BaseException | None = None
         self._executor: ThreadPoolExecutor | None = None
         self._signal_handlers: dict[int, Any] = {}
 
     @staticmethod
+    def _bootstrap_env(name: str, default: str) -> str:
+        """Read one bootstrap flag without importing dotenv or application modules."""
+        if name in os.environ:
+            return os.environ[name].strip()
+        try:
+            with open(".env", encoding="utf-8") as handle:
+                for line in handle:
+                    item = line.strip()
+                    if not item or item.startswith("#"):
+                        continue
+                    if item.startswith("export "):
+                        item = item[7:].lstrip()
+                    key, separator, value = item.partition("=")
+                    if separator and key.strip() == name:
+                        return value.strip().strip("\"'")
+        except OSError:
+            pass
+        return default
+
+    @staticmethod
     def _verify_free_threading(required: bool) -> None:
+        """Check the GIL before importing any application or extension module."""
         gil_disabled_build = sysconfig.get_config_var("Py_GIL_DISABLED") == 1
         gil_enabled_fn = getattr(sys, "_is_gil_enabled", None)
-        gil_enabled = True if gil_enabled_fn is None else bool(gil_enabled_fn())
+
+        def _gil_enabled() -> bool:
+            return True if gil_enabled_fn is None else bool(gil_enabled_fn())
+
+        gil_enabled = _gil_enabled()
         if required and (not gil_disabled_build or gil_enabled):
             raise RuntimeError(
                 "A free-threaded CPython build with the GIL disabled is required. "
@@ -47,11 +75,74 @@ class KernelSupervisor:
                 f"sys._is_gil_enabled()={gil_enabled!r}. Use CPython 3.14t and set PYTHON_GIL=0 "
                 "before Python starts."
             )
-        custom_print(
-            f"free-threaded build={gil_disabled_build}; GIL enabled={gil_enabled}",
-            level="INFO" if gil_disabled_build and not gil_enabled else "WARNING",
-            tag="RUNTIME",
-        )
+        if not required:
+            return
+
+        # These imports are deliberately performed here, before app.config, FastAPI's
+        # application graph, or the logging package is imported by the supervisor.
+        # Check after each module because a native extension may silently re-enable GIL.
+        modules = [
+            "dotenv", "email_validator", "fastapi", "uvicorn", "sqlalchemy", "greenlet",
+            "argon2", "jwt", "aiosqlite", "cryptography", "anyio",
+        ]
+        import importlib
+
+        for module_name in modules:
+            importlib.import_module(module_name)
+            if _gil_enabled():
+                raise RuntimeError(
+                    f"Importing {module_name!r} enabled the GIL. Install a free-threaded-compatible "
+                    "wheel/build for this dependency before deployment."
+                )
+
+        # Configuration is safe to import now: its optional native dependencies have
+        # already been checked. Check asyncpg only when it is the configured DB driver.
+        from app.config import get_settings
+
+        database_url = get_settings().database_url.reveal()
+        optional_modules = ["pyarrow"]
+        if database_url.startswith(("postgresql+asyncpg:", "postgres+asyncpg:")):
+            optional_modules.append("asyncpg")
+        for module_name in optional_modules:
+            try:
+                importlib.import_module(module_name)
+            except ImportError:
+                if module_name == "asyncpg":
+                    raise RuntimeError("The configured PostgreSQL async driver 'asyncpg' is not installed")
+                continue
+            if _gil_enabled():
+                raise RuntimeError(f"Importing optional module {module_name!r} enabled the GIL")
+
+        # Argon2 can load its C backend lazily, so exercise the operation as well.
+        from argon2 import PasswordHasher
+
+        hasher = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1)
+        probe = hasher.hash("fastapi-kernel-startup-self-test")
+        if not hasher.verify(probe, "fastapi-kernel-startup-self-test") or _gil_enabled():
+            raise RuntimeError("Argon2 startup self-test failed or re-enabled the GIL")
+
+    def _load_runtime(self) -> None:
+        """Import application services only after the free-threading preflight."""
+        if self.settings is None:
+            required = self._bootstrap_env("REQUIRE_FREE_THREADING", "true").lower()
+            if required not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+                raise ValueError("REQUIRE_FREE_THREADING must be a boolean value")
+            self._verify_free_threading(required in {"1", "true", "yes", "on"})
+            from app.config import get_settings
+
+            self.settings = get_settings()
+        else:
+            self._verify_free_threading(self.settings.require_free_threading)
+
+        from app.services.runtime.memory_store import memory_store
+        from utils.logger import STYLE, configure_logging, custom_print, log_event, shutdown_logging
+
+        self._memory_store = memory_store
+        self._style = STYLE
+        self._configure_logging = configure_logging
+        self._custom_print = custom_print
+        self._log_event = log_event
+        self._shutdown_logging = shutdown_logging
 
     def _install_signal_handlers(self) -> None:
         for signum in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGBREAK", None)):
@@ -102,15 +193,15 @@ class KernelSupervisor:
         except BaseException as exc:
             self._server_error = exc
             self._ready.set()
-            custom_print(f"Uvicorn host thread failed: {exc!r}", level="CRITICAL", tag="KERNEL")
+            self._custom_print(f"Uvicorn host thread failed: {exc!r}", level="CRITICAL", tag="KERNEL")
         finally:
             self._server_stopped.set()
 
     def _start_server(self) -> None:
-        # Import the fully constructed ASGI app before the runtime GIL check.
+        # The runtime preflight has already checked dependencies before app imports.
+        import uvicorn
         from app.app import app
 
-        self._verify_free_threading(self.settings.require_free_threading)
         # Keep Uvicorn's own graceful wait inside the supervisor's single
         # end-to-end shutdown budget. Lifespan teardown also consumes this budget.
         graceful_timeout = max(1, min(3, int(self.settings.shutdown_timeout_seconds / 3)))
@@ -155,18 +246,26 @@ class KernelSupervisor:
         if not self.settings.shutdown_snapshot_enabled:
             return
         try:
-            count = memory_store.checkpoint(self.settings.shutdown_snapshot_path, lock_timeout=0.25)
-            custom_print(f"emergency checkpoint saved {count} serializable entries", tag="KERNEL")
+            count = self._memory_store.checkpoint(self.settings.shutdown_snapshot_path, lock_timeout=0.25)
+            self._custom_print(f"emergency checkpoint saved {count} serializable entries", tag="KERNEL")
         except Exception as exc:
-            custom_print(f"emergency checkpoint failed: {exc!r}", level="CRITICAL", tag="KERNEL")
+            self._custom_print(f"emergency checkpoint failed: {exc!r}", level="CRITICAL", tag="KERNEL")
 
     def run(self) -> int:
+        try:
+            self._load_runtime()
+        except Exception as exc:
+            sys.stderr.write(f"[CRITICAL] [KERNEL] runtime preflight failed: {type(exc).__name__}: {exc}\n")
+            sys.stderr.flush()
+            return 1
+        assert self.settings is not None
+        assert self._configure_logging is not None
         self.settings.log_dir.mkdir(parents=True, exist_ok=True)
         self.settings.log_events_dir.mkdir(parents=True, exist_ok=True)
         self.settings.shutdown_snapshot_path.parent.mkdir(parents=True, exist_ok=True)
-        configure_logging(self.settings)
+        self._configure_logging(self.settings)
         self._install_signal_handlers()
-        log_event("kernel.starting", tag="KERNEL", attributes={"pid": os.getpid()})
+        self._log_event("kernel.starting", tag="KERNEL", attributes={"pid": os.getpid()})
 
         try:
             self._start_server()
@@ -184,22 +283,34 @@ class KernelSupervisor:
                 or not self._server
                 or not self._server.started
             ):
-                custom_print(
+                self._custom_print(
                     f"server failed to become ready: {self._server_error!r}",
-                    style=STYLE.default_error,
+                    style=self._style.default_error,
                     tag="KERNEL",
                 )
                 self._request_server_shutdown()
-                if self._server_thread is not None:
-                    self._server_thread.join(timeout=self.settings.shutdown_timeout_seconds)
+                thread = self._server_thread
+                if thread is not None:
+                    thread.join(timeout=self.settings.shutdown_timeout_seconds)
+                if thread is not None and thread.is_alive():
+                    self._custom_print(
+                        "startup did not stop within the shutdown deadline; attempting checkpoint",
+                        level="CRITICAL",
+                        tag="KERNEL",
+                    )
+                    self._emergency_checkpoint()
+                    if self.settings.shutdown_force_exit_on_timeout:
+                        self._shutdown_logging(timeout_seconds=0.25)
+                        os._exit(2)
+                    return 2
                 return 1
 
-            custom_print(
+            self._custom_print(
                 f"listening on http://{self.settings.host}:{self.settings.port}",
-                style=STYLE.default_success,
+                style=self._style.default_success,
                 tag="KERNEL",
             )
-            log_event(
+            self._log_event(
                 "kernel.ready",
                 tag="KERNEL",
                 attributes={"host": self.settings.host, "port": self.settings.port},
@@ -209,7 +320,7 @@ class KernelSupervisor:
                 if self._server_stopped.is_set():
                     break
 
-            log_event("kernel.shutdown.requested", tag="KERNEL")
+            self._log_event("kernel.shutdown.requested", tag="KERNEL")
             shutdown_deadline = time.monotonic() + self.settings.shutdown_timeout_seconds
             self._request_server_shutdown()
             thread = self._server_thread
@@ -217,7 +328,7 @@ class KernelSupervisor:
                 thread.join(timeout=max(0.0, shutdown_deadline - time.monotonic()))
 
             if thread is not None and thread.is_alive():
-                custom_print(
+                self._custom_print(
                     "graceful shutdown deadline exceeded; attempting checkpoint",
                     level="CRITICAL",
                     tag="KERNEL",
@@ -226,16 +337,16 @@ class KernelSupervisor:
                 if self.settings.shutdown_force_exit_on_timeout:
                     # Intentional last resort: Python cannot safely kill a stuck thread.
                     # Flush the independent event sink, then terminate the whole process.
-                    shutdown_logging(timeout_seconds=0.25)
+                    self._shutdown_logging(timeout_seconds=0.25)
                     os._exit(2)
                 return 2
 
             self._emergency_checkpoint()
-            log_event("kernel.shutdown.complete", tag="KERNEL")
+            self._log_event("kernel.shutdown.complete", tag="KERNEL")
             return 0 if self._server_error is None else 1
         finally:
             self._restore_signal_handlers()
-            shutdown_logging(timeout_seconds=1.5)
+            self._shutdown_logging(timeout_seconds=1.5)
 
 
 def main() -> int:

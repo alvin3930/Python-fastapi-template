@@ -8,6 +8,8 @@ from app.api.router import router as api_router
 from app.config import get_settings
 from app.lifespan import lifespan
 from app.middleware.request_audit import RequestAuditMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.request_limits import RequestBodyLimitMiddleware
 
 
 def create_app() -> FastAPI:
@@ -21,6 +23,12 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json" if settings.docs_enabled else None,
         lifespan=lifespan,
     )
+    # Middleware is inserted in reverse execution order: CORS is outermost so
+    # even early 4xx responses receive CORS headers; request limits are logged;
+    # TrustedHost checks the request before application routing.
+    application.add_middleware(RequestBodyLimitMiddleware)
+    application.add_middleware(RequestAuditMiddleware)
+    application.add_middleware(SecurityHeadersMiddleware)
     if settings.allowed_hosts:
         application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     if settings.cors_allowed_origins:
@@ -32,7 +40,6 @@ def create_app() -> FastAPI:
             allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-CSRF-Token"],
             expose_headers=["X-Request-ID"],
         )
-    application.add_middleware(RequestAuditMiddleware)
     application.include_router(api_router)
     return application
 

@@ -1,4 +1,4 @@
-"""One compact dependency facade for request-scoped business services."""
+"""Request-scoped facade for business services."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import Settings, get_settings
 from app.database.dependencies import get_async_db_session
 from app.services.auth.service import AuthService
 from app.services.oauth.service import OAuthService
@@ -23,10 +24,10 @@ class ServiceEntrypoint:
 
 def get_service_entrypoint(
     session: Annotated[AsyncSession, Depends(get_async_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ServiceEntrypoint:
-    """Inject this once; routers stay thin and share the same service facade."""
     return ServiceEntrypoint(
-        auth=AuthService(session),
+        auth=AuthService(session, settings),
         passkey=PasskeyService(),
         oauth=OAuthService(),
     )

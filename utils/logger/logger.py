@@ -130,7 +130,23 @@ class _PrintLikeStreamHandler(logging.StreamHandler):
 
 
 class _PrintLikeFileHandler(RotatingFileHandler):
-    """Rotating file sink that honours custom_print's per-call end value."""
+    """Rotating file sink with owner-only permissions and print-like end handling."""
+
+    def _open(self):
+        flags = os.O_WRONLY | os.O_CREAT
+        flags |= os.O_APPEND if "a" in self.mode else os.O_TRUNC
+        descriptor = os.open(self.baseFilename, flags, 0o600)
+        try:
+            os.chmod(self.baseFilename, 0o600)
+            return os.fdopen(
+                descriptor,
+                self.mode,
+                encoding=self.encoding,
+                errors=self.errors,
+            )
+        except Exception:
+            os.close(descriptor)
+            raise
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -279,7 +295,11 @@ def configure_logging(settings: Settings | None = None) -> logging.Logger:
             stream_handler.setFormatter(_ConsoleFormatter(colors=config.log_colors))
             logger.addHandler(stream_handler)
         if config.log_to_file:
-            config.log_dir.mkdir(parents=True, exist_ok=True)
+            config.log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                config.log_dir.chmod(0o700)
+            except OSError:
+                pass
             file_handler = _PrintLikeFileHandler(
                 config.log_dir / config.log_file_name,
                 maxBytes=config.log_file_max_bytes,

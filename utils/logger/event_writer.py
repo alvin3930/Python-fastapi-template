@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import sys
 import threading
@@ -25,7 +26,11 @@ class EventWriter:
         with self._lock:
             if self._thread is not None or self._closed:
                 return
-            self.directory.mkdir(parents=True, exist_ok=True)
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                self.directory.chmod(0o700)
+            except OSError:
+                pass
             self._thread = threading.Thread(
                 target=self._run, name="structured-event-writer", daemon=True
             )
@@ -65,9 +70,20 @@ class EventWriter:
             )
         with self._lock:
             for path, lines in grouped.items():
-                with path.open("a", encoding="utf-8", buffering=64 * 1024) as handle:
-                    handle.write("\n".join(lines) + "\n")
-                    handle.flush()
+                descriptor = os.open(
+                    path,
+                    os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                    0o600,
+                )
+                try:
+                    os.chmod(path, 0o600)
+                    with os.fdopen(descriptor, "a", encoding="utf-8", buffering=64 * 1024) as handle:
+                        descriptor = -1
+                        handle.write("\n".join(lines) + "\n")
+                        handle.flush()
+                finally:
+                    if descriptor >= 0:
+                        os.close(descriptor)
                 self._written += len(lines)
 
     @staticmethod

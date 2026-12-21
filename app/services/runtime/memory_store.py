@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import tempfile
 import time
@@ -29,6 +30,8 @@ class MemoryStore:
     def set(self, key: str, value: Any, *, ttl_seconds: float | None = None) -> None:
         if not key:
             raise ValueError("key must be non-empty")
+        if ttl_seconds is not None and not math.isfinite(ttl_seconds):
+            raise ValueError("ttl_seconds must be finite")
         expiry = None if ttl_seconds is None else time.monotonic() + max(0.0, ttl_seconds)
         with self._lock:
             self._data[key] = _Entry(value=copy.deepcopy(value), expires_at=expiry)
@@ -85,7 +88,8 @@ class MemoryStore:
         finally:
             self._lock.release()
 
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
         fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -104,15 +108,25 @@ class MemoryStore:
     def restore(self, path: Path) -> int:
         if not path.exists():
             return 0
+        if path.stat().st_size > 16 * 1024 * 1024:
+            raise ValueError("memory snapshot exceeds the 16 MiB safety limit")
         with path.open("r", encoding="utf-8") as handle:
             raw = json.load(handle)
+        if not isinstance(raw, dict) or len(raw) > 100_000:
+            raise ValueError("memory snapshot has an invalid root or too many entries")
         now = time.monotonic()
         restored: dict[str, _Entry] = {}
         for key, item in raw.items():
+            if not isinstance(key, str) or not key or not isinstance(item, dict):
+                raise ValueError("memory snapshot contains an invalid entry")
             ttl = item.get("remaining_ttl")
+            if ttl is not None:
+                ttl = float(ttl)
+                if not math.isfinite(ttl) or ttl < 0:
+                    raise ValueError("memory snapshot contains an invalid TTL")
             restored[key] = _Entry(
                 value=item.get("value"),
-                expires_at=None if ttl is None else now + max(0.0, float(ttl)),
+                expires_at=None if ttl is None else now + ttl,
             )
         with self._lock:
             self._data.update(restored)

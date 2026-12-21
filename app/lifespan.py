@@ -3,17 +3,22 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.engine import make_url
 
 from app.config import get_settings
 from app.database.engine_maker.async_engine import dispose_async_engine, get_async_engine
 from app.database.engine_maker.sync_engine import dispose_sync_engine
-from app.database.session_maker.async_session import reset_async_sessionmaker
+from app.database.session_maker.async_session import get_async_sessionmaker, reset_async_sessionmaker
 from app.database.session_maker.sync_session import reset_sync_sessionmaker
 from app.services.runtime.memory_store import memory_store
+from app.services.email.outbox_worker import deliver_email_outbox_batch
+from app.database.entities.auth_session import AuthSession
+from app.database.entities.auth_token import AuthToken
+from app.database.entities.email_outbox import EmailOutbox
 from app.services.runtime.task_registry import AsyncTaskRegistry
 from utils.logger import custom_print, log_event
 from utils.logger.logger import configure_logging
@@ -51,6 +56,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         interval_seconds=settings.memory_prune_interval_seconds,
         run_immediately=True,
     )
+    registry.add_periodic(
+        "auth-state-prune",
+        _prune_auth_state,
+        interval_seconds=settings.auth_state_prune_interval_seconds,
+    )
+    if settings.smtp_host:
+        registry.add_periodic(
+            "email-outbox-delivery",
+            lambda: deliver_email_outbox_batch(settings),
+            interval_seconds=settings.email_outbox_poll_interval_seconds,
+            run_immediately=True,
+        )
     app.state.task_registry = registry
     app.state.memory_store = memory_store
     log_event("application.startup.complete", tag="LIFESPAN")
@@ -85,3 +102,29 @@ def _ensure_sqlite_parent(url: str) -> None:
         from pathlib import Path
 
         Path(parsed.database).expanduser().parent.mkdir(parents=True, exist_ok=True)
+
+
+async def _prune_auth_state() -> None:
+    """Bound database growth while retaining expired refresh-token families briefly.
+
+    Revoked refresh rows remain available until expiration plus one day so reuse of a
+    stolen rotated token can still revoke the session family.
+    """
+    now = datetime.now(UTC)
+    async with get_async_sessionmaker()() as session:
+        await session.execute(
+            delete(AuthSession).where(AuthSession.expires_at < now - timedelta(days=1))
+        )
+        await session.execute(
+            delete(AuthToken).where(
+                (AuthToken.expires_at < now)
+                | (AuthToken.used_at.is_not(None) & (AuthToken.used_at < now - timedelta(days=1)))
+            )
+        )
+        await session.execute(
+            delete(EmailOutbox).where(
+                EmailOutbox.status.in_(("sent", "failed")),
+                EmailOutbox.updated_at < now - timedelta(days=30),
+            )
+        )
+        await session.commit()
