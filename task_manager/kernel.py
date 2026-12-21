@@ -8,8 +8,8 @@ import signal
 import sys
 import sysconfig
 import threading
-from concurrent.futures import ThreadPoolExecutor
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import FrameType
 from typing import TYPE_CHECKING, Any
 
@@ -82,8 +82,17 @@ class KernelSupervisor:
         # application graph, or the logging package is imported by the supervisor.
         # Check after each module because a native extension may silently re-enable GIL.
         modules = [
-            "dotenv", "email_validator", "fastapi", "uvicorn", "sqlalchemy", "greenlet",
-            "argon2", "jwt", "aiosqlite", "cryptography", "anyio",
+            "dotenv",
+            "email_validator",
+            "fastapi",
+            "uvicorn",
+            "sqlalchemy",
+            "greenlet",
+            "argon2",
+            "jwt",
+            "aiosqlite",
+            "cryptography",
+            "anyio",
         ]
         import importlib
 
@@ -108,7 +117,9 @@ class KernelSupervisor:
                 importlib.import_module(module_name)
             except ImportError as err:
                 if module_name == "asyncpg":
-                    raise RuntimeError("The configured PostgreSQL async driver 'asyncpg' is not installed") from err
+                    raise RuntimeError(
+                        "The configured PostgreSQL async driver 'asyncpg' is not installed"
+                    ) from err
                 continue
             if _gil_enabled():
                 raise RuntimeError(f"Importing optional module {module_name!r} enabled the GIL")
@@ -151,14 +162,14 @@ class KernelSupervisor:
             try:
                 self._signal_handlers[int(signum)] = signal.getsignal(signum)
                 signal.signal(signum, self._handle_signal)
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 continue
 
     def _restore_signal_handlers(self) -> None:
         for signum, handler in self._signal_handlers.items():
             try:
                 signal.signal(signum, handler)
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 pass
         self._signal_handlers.clear()
 
@@ -193,13 +204,16 @@ class KernelSupervisor:
         except BaseException as exc:
             self._server_error = exc
             self._ready.set()
-            self._custom_print(f"Uvicorn host thread failed: {exc!r}", level="CRITICAL", tag="KERNEL")
+            self._custom_print(
+                f"Uvicorn host thread failed: {exc!r}", level="CRITICAL", tag="KERNEL"
+            )
         finally:
             self._server_stopped.set()
 
     def _start_server(self) -> None:
         # The runtime preflight has already checked dependencies before app imports.
         import uvicorn
+
         from app.app import app
 
         # Keep Uvicorn's own graceful wait inside the supervisor's single
@@ -246,16 +260,24 @@ class KernelSupervisor:
         if not self.settings.shutdown_snapshot_enabled:
             return
         try:
-            count = self._memory_store.checkpoint(self.settings.shutdown_snapshot_path, lock_timeout=0.25)
-            self._custom_print(f"emergency checkpoint saved {count} serializable entries", tag="KERNEL")
+            count = self._memory_store.checkpoint(
+                self.settings.shutdown_snapshot_path, lock_timeout=0.25
+            )
+            self._custom_print(
+                f"emergency checkpoint saved {count} serializable entries", tag="KERNEL"
+            )
         except Exception as exc:
-            self._custom_print(f"emergency checkpoint failed: {exc!r}", level="CRITICAL", tag="KERNEL")
+            self._custom_print(
+                f"emergency checkpoint failed: {exc!r}", level="CRITICAL", tag="KERNEL"
+            )
 
     def run(self) -> int:
         try:
             self._load_runtime()
         except Exception as exc:
-            sys.stderr.write(f"[CRITICAL] [KERNEL] runtime preflight failed: {type(exc).__name__}: {exc}\n")
+            sys.stderr.write(
+                f"[CRITICAL] [KERNEL] runtime preflight failed: {type(exc).__name__}: {exc}\n"
+            )
             sys.stderr.flush()
             return 1
         assert self.settings is not None

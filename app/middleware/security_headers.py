@@ -38,7 +38,9 @@ class SecurityHeadersMiddleware:
                     csp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
                 defaults.append((b"content-security-policy", csp.encode("ascii")))
                 if self.settings.environment in {"staging", "production"}:
-                    defaults.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
+                    defaults.append(
+                        (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
+                    )
                 if path.startswith(f"{self.settings.api_prefix}/v1/auth"):
                     defaults.extend([(b"cache-control", b"no-store"), (b"pragma", b"no-cache")])
                 for key, value in defaults:

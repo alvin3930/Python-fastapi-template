@@ -59,6 +59,8 @@ class AsyncTaskRegistry:
             task.cancel()
         if tasks:
             try:
-                await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout_seconds)
+                await asyncio.wait_for(
+                    asyncio.gather(*tasks, return_exceptions=True), timeout_seconds
+                )
             except TimeoutError:
                 custom_print("maintenance task cancellation timed out", level="ERROR", tag="TASKS")

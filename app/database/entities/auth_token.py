@@ -15,7 +15,9 @@ class AuthToken(UUIDPrimaryKeyMixin, Base):
 
     __tablename__ = "auth_tokens"
     __table_args__ = (
-        CheckConstraint("purpose IN ('email_verification', 'password_reset')", name="ck_auth_tokens_purpose"),
+        CheckConstraint(
+            "purpose IN ('email_verification', 'password_reset')", name="ck_auth_tokens_purpose"
+        ),
         CheckConstraint("expires_at > created_at", name="ck_auth_tokens_expiry_after_creation"),
         CheckConstraint("length(token_hash) = 64", name="ck_auth_tokens_hash_length"),
         Index("ix_auth_tokens_user_purpose", "user_id", "purpose"),

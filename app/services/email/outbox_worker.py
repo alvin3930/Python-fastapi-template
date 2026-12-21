@@ -59,7 +59,15 @@ async def deliver_email_outbox_batch(settings: Settings | None = None) -> int:
             row.lease_id = uuid4().hex
             row.attempts += 1
             row.updated_at = now
-            claimed.append((str(row.id), row.recipient, bytes(row.encrypted_payload), row.attempts, row.lease_id))
+            claimed.append(
+                (
+                    str(row.id),
+                    row.recipient,
+                    bytes(row.encrypted_payload),
+                    row.attempts,
+                    row.lease_id,
+                )
+            )
         await session.commit()
 
     mailer = EmailService(config)

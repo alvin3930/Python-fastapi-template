@@ -21,9 +21,9 @@ def test_memory_store_ttl_and_checkpoint(tmp_path: Path) -> None:
     assert restored.get("answer") == {"value": 42}
 
 
-
 def test_non_finite_ttl_is_rejected() -> None:
     import math
+
     import pytest
 
     store = MemoryStore()

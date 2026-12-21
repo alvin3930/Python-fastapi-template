@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from uuid import UUID
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,19 +20,18 @@ from app.api.v1.auth.schema import (
     PasswordResetRequestResponse,
     RefreshResponse,
     RegisterRequest,
-    ResendVerificationResponse,
     RegistrationResponse,
+    ResendVerificationResponse,
     TokenRequest,
     UserResponse,
 )
 from app.config import Settings, get_settings
 from app.database.dependencies import get_async_db_session
-from app.database.entities.user import User
 from app.security.cookies import clear_auth_cookies, set_auth_cookies
 from app.security.csrf import validate_csrf_token
 from app.security.dependencies import CurrentAuth, CurrentUser
 from app.services.auth.rate_limit import get_rate_limiter
-from app.services.auth.service import AuthService, AuthenticationError
+from app.services.auth.service import AuthenticationError, AuthService
 
 router = APIRouter()
 
@@ -46,10 +45,14 @@ def _client_ip(request: Request) -> str:
 
 
 def _ip_hash(settings: Settings, address: str) -> str:
-    return hmac.new(settings.csrf_secret_key.reveal().encode(), address.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(
+        settings.csrf_secret_key.reveal().encode(), address.encode(), hashlib.sha256
+    ).hexdigest()
 
 
-def _rate_limit(request: Request, settings: Settings, scope: str, identifier: str, *, limit: int, window: int) -> None:
+def _rate_limit(
+    request: Request, settings: Settings, scope: str, identifier: str, *, limit: int, window: int
+) -> None:
     limiter = get_rate_limiter(settings.auth_rate_limit_store_size)
     address = _client_ip(request)
     limiter.enforce(limiter.key(scope, address), limit=limit, window_seconds=window)
@@ -76,10 +79,15 @@ def _set_cookies(response: Response, settings: Settings, issued) -> None:
 
 def _auth_error(exc: AuthenticationError) -> HTTPException:
     message = str(exc)
-    code = status.HTTP_403_FORBIDDEN if message in {
-        "Verify your email address before signing in",
-        "This account is disabled",
-    } else status.HTTP_401_UNAUTHORIZED
+    code = (
+        status.HTTP_403_FORBIDDEN
+        if message
+        in {
+            "Verify your email address before signing in",
+            "This account is disabled",
+        }
+        else status.HTTP_401_UNAUTHORIZED
+    )
     return HTTPException(status_code=code, detail=message)
 
 
@@ -91,7 +99,10 @@ async def register(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RegistrationResponse:
     _rate_limit(
-        request, settings, "register", "",
+        request,
+        settings,
+        "register",
+        "",
         limit=settings.auth_registration_limit,
         window=settings.auth_registration_window_seconds,
     )
@@ -117,7 +128,10 @@ async def login(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> LoginResponse:
     _rate_limit(
-        request, settings, "login", str(payload.email),
+        request,
+        settings,
+        "login",
+        str(payload.email),
         limit=settings.auth_login_limit,
         window=settings.auth_login_window_seconds,
     )
@@ -149,7 +163,10 @@ async def refresh(
 ) -> RefreshResponse:
     _require_csrf(request, settings)
     _rate_limit(
-        request, settings, "refresh", "",
+        request,
+        settings,
+        "refresh",
+        "",
         limit=settings.auth_login_limit,
         window=settings.auth_login_window_seconds,
     )
@@ -254,7 +271,10 @@ async def verify_email(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> MessageResponse:
     _rate_limit(
-        request, settings, "verify-email", "",
+        request,
+        settings,
+        "verify-email",
+        "",
         limit=settings.auth_recovery_limit,
         window=settings.auth_recovery_window_seconds,
     )
@@ -272,7 +292,14 @@ async def resend_verification(
     session: Annotated[AsyncSession, Depends(get_async_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ResendVerificationResponse:
-    _rate_limit(request, settings, "recovery", str(payload.email), limit=settings.auth_recovery_limit, window=settings.auth_recovery_window_seconds)
+    _rate_limit(
+        request,
+        settings,
+        "recovery",
+        str(payload.email),
+        limit=settings.auth_recovery_limit,
+        window=settings.auth_recovery_window_seconds,
+    )
     result = await _service(session, settings).resend_verification(str(payload.email))
     return ResendVerificationResponse(
         message="If the account requires verification, instructions will be sent.",
@@ -280,14 +307,23 @@ async def resend_verification(
     )
 
 
-@router.post("/password-reset/request", response_model=PasswordResetRequestResponse, status_code=202)
+@router.post(
+    "/password-reset/request", response_model=PasswordResetRequestResponse, status_code=202
+)
 async def request_password_reset(
     payload: EmailRequest,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_async_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> PasswordResetRequestResponse:
-    _rate_limit(request, settings, "recovery", str(payload.email), limit=settings.auth_recovery_limit, window=settings.auth_recovery_window_seconds)
+    _rate_limit(
+        request,
+        settings,
+        "recovery",
+        str(payload.email),
+        limit=settings.auth_recovery_limit,
+        window=settings.auth_recovery_window_seconds,
+    )
     result = await _service(session, settings).request_password_reset(str(payload.email))
     return PasswordResetRequestResponse(
         message="If an active account exists, password reset instructions will be sent.",
@@ -303,7 +339,10 @@ async def confirm_password_reset(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> MessageResponse:
     _rate_limit(
-        request, settings, "password-reset-confirm", "",
+        request,
+        settings,
+        "password-reset-confirm",
+        "",
         limit=settings.auth_recovery_limit,
         window=settings.auth_recovery_window_seconds,
     )
@@ -327,7 +366,10 @@ async def change_password(
 ) -> MessageResponse:
     _require_csrf(request, settings)
     _rate_limit(
-        request, settings, "password-change", str(user.id),
+        request,
+        settings,
+        "password-change",
+        str(user.id),
         limit=settings.auth_login_limit,
         window=settings.auth_login_window_seconds,
     )

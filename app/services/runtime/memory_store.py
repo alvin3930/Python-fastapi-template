@@ -58,8 +58,11 @@ class MemoryStore:
     def prune_expired(self) -> int:
         now = time.monotonic()
         with self._lock:
-            expired = [key for key, item in self._data.items()
-                       if item.expires_at is not None and item.expires_at <= now]
+            expired = [
+                key
+                for key, item in self._data.items()
+                if item.expires_at is not None and item.expires_at <= now
+            ]
             for key in expired:
                 self._data.pop(key, None)
             return len(expired)
@@ -81,7 +84,7 @@ class MemoryStore:
                     continue
                 try:
                     json.dumps(entry.value, separators=(",", ":"))
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     continue
                 remaining = None if entry.expires_at is None else max(0.0, entry.expires_at - now)
                 serializable[key] = {"value": entry.value, "remaining_ttl": remaining}

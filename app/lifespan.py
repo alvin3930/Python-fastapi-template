@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 from fastapi import FastAPI
@@ -12,13 +12,16 @@ from sqlalchemy.engine import make_url
 from app.config import get_settings
 from app.database.engine_maker.async_engine import dispose_async_engine, get_async_engine
 from app.database.engine_maker.sync_engine import dispose_sync_engine
-from app.database.session_maker.async_session import get_async_sessionmaker, reset_async_sessionmaker
-from app.database.session_maker.sync_session import reset_sync_sessionmaker
-from app.services.runtime.memory_store import memory_store
-from app.services.email.outbox_worker import deliver_email_outbox_batch
 from app.database.entities.auth_session import AuthSession
 from app.database.entities.auth_token import AuthToken
 from app.database.entities.email_outbox import EmailOutbox
+from app.database.session_maker.async_session import (
+    get_async_sessionmaker,
+    reset_async_sessionmaker,
+)
+from app.database.session_maker.sync_session import reset_sync_sessionmaker
+from app.services.email.outbox_worker import deliver_email_outbox_batch
+from app.services.runtime.memory_store import memory_store
 from app.services.runtime.task_registry import AsyncTaskRegistry
 from utils.logger import custom_print, log_event
 from utils.logger.logger import configure_logging

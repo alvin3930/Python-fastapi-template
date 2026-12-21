@@ -8,8 +8,8 @@ from app.api.router import router as api_router
 from app.config import get_settings
 from app.lifespan import lifespan
 from app.middleware.request_audit import RequestAuditMiddleware
-from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.middleware.request_limits import RequestBodyLimitMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 
 
 def create_app() -> FastAPI:
@@ -30,7 +30,9 @@ def create_app() -> FastAPI:
     application.add_middleware(RequestAuditMiddleware)
     application.add_middleware(SecurityHeadersMiddleware)
     if settings.allowed_hosts:
-        application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+        application.add_middleware(
+            TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts)
+        )
     if settings.cors_allowed_origins:
         application.add_middleware(
             CORSMiddleware,

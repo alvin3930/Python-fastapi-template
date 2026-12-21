@@ -3,7 +3,8 @@ from __future__ import annotations
 from threading import RLock
 
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine as sqlalchemy_create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import create_async_engine as sqlalchemy_create_async_engine
 
 from app.config import Settings, get_settings
 

@@ -77,7 +77,9 @@ class EventWriter:
                 )
                 try:
                     os.chmod(path, 0o600)
-                    with os.fdopen(descriptor, "a", encoding="utf-8", buffering=64 * 1024) as handle:
+                    with os.fdopen(
+                        descriptor, "a", encoding="utf-8", buffering=64 * 1024
+                    ) as handle:
                         descriptor = -1
                         handle.write("\n".join(lines) + "\n")
                         handle.flush()

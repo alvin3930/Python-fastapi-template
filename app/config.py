@@ -23,7 +23,9 @@ if Path(".env").is_file():
 
     _process_environment = os.environ.get("APP_ENV")
     _file_environment = dotenv_values(".env").get("APP_ENV")
-    _dotenv_environment = (_process_environment or _file_environment or "development").strip().lower()
+    _dotenv_environment = (
+        (_process_environment or _file_environment or "development").strip().lower()
+    )
     if _dotenv_environment in {"development", "test"}:
         load_dotenv(override=False)
     elif _process_environment is None:
@@ -193,7 +195,7 @@ class Settings:
     email_outbox_poll_interval_seconds: float
 
     @classmethod
-    def from_environment(cls) -> "Settings":
+    def from_environment(cls) -> Settings:
         environment = _env("APP_ENV", "development").lower()
         if environment not in {"development", "test", "staging", "production"}:
             raise ValueError("APP_ENV must be development, test, staging, or production")
@@ -225,15 +227,21 @@ class Settings:
             or frontend_parts.query
             or frontend_parts.fragment
         ):
-            raise ValueError("AUTH_FRONTEND_BASE_URL must be an absolute http(s) URL without credentials/query/fragment")
+            raise ValueError(
+                "AUTH_FRONTEND_BASE_URL must be an absolute http(s) URL without credentials/query/fragment"
+            )
         cookie_samesite = _env("AUTH_COOKIE_SAMESITE", "strict").lower()
         if cookie_samesite not in {"strict", "lax", "none"}:
             raise ValueError("AUTH_COOKIE_SAMESITE must be strict, lax, or none")
         if cookie_samesite == "none" and not cookie_secure:
             raise ValueError("AUTH_COOKIE_SAMESITE=none requires AUTH_COOKIE_SECURE=true")
         cookie_domain = _env("AUTH_COOKIE_DOMAIN", "") or None
-        if cookie_domain and not re.fullmatch(r"\.?[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", cookie_domain):
-            raise ValueError("AUTH_COOKIE_DOMAIN must be a DNS domain without scheme, port, or path")
+        if cookie_domain and not re.fullmatch(
+            r"\.?[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", cookie_domain
+        ):
+            raise ValueError(
+                "AUTH_COOKIE_DOMAIN must be a DNS domain without scheme, port, or path"
+            )
         cors_origins = _csv("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
         cors_credentials = _bool("CORS_ALLOW_CREDENTIALS", True)
         if cors_credentials and "*" in cors_origins:
@@ -249,15 +257,21 @@ class Settings:
                 or parsed_origin.query
                 or parsed_origin.fragment
             ):
-                raise ValueError("CORS_ALLOWED_ORIGINS entries must be scheme+host origins without credentials/paths")
+                raise ValueError(
+                    "CORS_ALLOWED_ORIGINS entries must be scheme+host origins without credentials/paths"
+                )
             try:
                 if parsed_origin.port is not None and not 1 <= parsed_origin.port <= 65535:
                     raise ValueError("CORS origin port must be between 1 and 65535")
             except ValueError as exc:
                 raise ValueError("CORS_ALLOWED_ORIGINS contains an invalid port") from exc
 
-        jwt_secret = _secret_env("JWT_SECRET_KEY", "development-only-jwt-secret-change-before-deployment-0123456789")
-        csrf_secret = _secret_env("CSRF_SECRET_KEY", "development-only-csrf-secret-change-before-deployment-0123456789")
+        jwt_secret = _secret_env(
+            "JWT_SECRET_KEY", "development-only-jwt-secret-change-before-deployment-0123456789"
+        )
+        csrf_secret = _secret_env(
+            "CSRF_SECRET_KEY", "development-only-csrf-secret-change-before-deployment-0123456789"
+        )
         smtp_host = _env("SMTP_HOST", "")
         smtp_starttls = _bool("SMTP_STARTTLS", True)
         smtp_use_ssl = _bool("SMTP_USE_SSL", False)
@@ -268,7 +282,9 @@ class Settings:
             "AYwXi-P37SiZrQ1qY4i8lJu3JAloodr27IWgSCM5QwQ=",
         )
         try:
-            decoded_outbox_key = base64.b64decode(outbox_key.encode("ascii"), altchars=b"-_", validate=True)
+            decoded_outbox_key = base64.b64decode(
+                outbox_key.encode("ascii"), altchars=b"-_", validate=True
+            )
         except (binascii.Error, UnicodeEncodeError) as exc:
             raise ValueError("EMAIL_OUTBOX_ENCRYPTION_KEY must be a valid Fernet key") from exc
         if len(decoded_outbox_key) != 32 or len(outbox_key) != 44:
@@ -284,10 +300,26 @@ class Settings:
         docs_enabled = _bool("DOCS_ENABLED", environment in {"development", "test"})
         ttl_limits = (
             ("ACCESS_TOKEN_TTL_SECONDS", _int("ACCESS_TOKEN_TTL_SECONDS", 600, minimum=60), 1800),
-            ("REFRESH_TOKEN_TTL_SECONDS", _int("REFRESH_TOKEN_TTL_SECONDS", 2_592_000, minimum=3600), 7_776_000),
-            ("CSRF_TOKEN_TTL_SECONDS", _int("CSRF_TOKEN_TTL_SECONDS", 86_400, minimum=300), 604_800),
-            ("EMAIL_VERIFICATION_TTL_SECONDS", _int("EMAIL_VERIFICATION_TTL_SECONDS", 86_400, minimum=300), 604_800),
-            ("PASSWORD_RESET_TTL_SECONDS", _int("PASSWORD_RESET_TTL_SECONDS", 1800, minimum=300), 3600),
+            (
+                "REFRESH_TOKEN_TTL_SECONDS",
+                _int("REFRESH_TOKEN_TTL_SECONDS", 2_592_000, minimum=3600),
+                7_776_000,
+            ),
+            (
+                "CSRF_TOKEN_TTL_SECONDS",
+                _int("CSRF_TOKEN_TTL_SECONDS", 86_400, minimum=300),
+                604_800,
+            ),
+            (
+                "EMAIL_VERIFICATION_TTL_SECONDS",
+                _int("EMAIL_VERIFICATION_TTL_SECONDS", 86_400, minimum=300),
+                604_800,
+            ),
+            (
+                "PASSWORD_RESET_TTL_SECONDS",
+                _int("PASSWORD_RESET_TTL_SECONDS", 1800, minimum=300),
+                3600,
+            ),
         )
         for name, ttl_value, maximum in ttl_limits:
             if ttl_value > maximum:
@@ -297,10 +329,15 @@ class Settings:
             _env("AUTH_COOKIE_REFRESH_NAME", "refresh_token"),
             _env("AUTH_COOKIE_CSRF_NAME", "csrf_token"),
         )
-        if len(set(cookie_names)) != 3 or any(not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) for name in cookie_names):
-            raise ValueError("Authentication cookie names must be three distinct valid cookie tokens")
+        if len(set(cookie_names)) != 3 or any(
+            not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) for name in cookie_names
+        ):
+            raise ValueError(
+                "Authentication cookie names must be three distinct valid cookie tokens"
+            )
         smtp_from_email = _env("SMTP_FROM_EMAIL", "noreply@example.com")
         from email_validator import EmailNotValidError, validate_email
+
         try:
             smtp_from_email = validate_email(smtp_from_email, check_deliverability=False).normalized
         except EmailNotValidError as exc:
@@ -317,15 +354,24 @@ class Settings:
             if not database_url_value.startswith(("postgresql+asyncpg://", "postgres+asyncpg://")):
                 raise ValueError("Staging/production DATABASE_URL must use PostgreSQL with asyncpg")
             if not sync_url.startswith(("postgresql+pg8000://", "postgres+pg8000://")):
-                raise ValueError("Staging/production SYNC_DATABASE_URL must use PostgreSQL with pg8000")
+                raise ValueError(
+                    "Staging/production SYNC_DATABASE_URL must use PostgreSQL with pg8000"
+                )
             if not smtp_host:
-                raise ValueError("SMTP_HOST is required in staging/production for verification and recovery mail")
+                raise ValueError(
+                    "SMTP_HOST is required in staging/production for verification and recovery mail"
+                )
             if "EMAIL_OUTBOX_ENCRYPTION_KEY" not in os.environ:
                 raise ValueError("Staging/production requires EMAIL_OUTBOX_ENCRYPTION_KEY")
-            if smtp_from_email.lower() == "noreply@example.com" or smtp_from_email.rpartition("@")[2].lower() == "example.com":
+            if (
+                smtp_from_email.lower() == "noreply@example.com"
+                or smtp_from_email.rpartition("@")[2].lower() == "example.com"
+            ):
                 raise ValueError("Staging/production requires a real SMTP_FROM_EMAIL address")
             if len(jwt_secret.encode()) < 64 or len(csrf_secret.encode()) < 64:
-                raise ValueError("Staging/production JWT_SECRET_KEY and CSRF_SECRET_KEY must each be at least 64 bytes")
+                raise ValueError(
+                    "Staging/production JWT_SECRET_KEY and CSRF_SECRET_KEY must each be at least 64 bytes"
+                )
             if jwt_secret == csrf_secret:
                 raise ValueError("JWT_SECRET_KEY and CSRF_SECRET_KEY must be different")
             if debug:
@@ -342,9 +388,13 @@ class Settings:
                 raise ValueError("Staging/production requires DOCS_ENABLED=false")
             configured_hosts = _csv("ALLOWED_HOSTS", "")
             if not configured_hosts or "*" in configured_hosts:
-                raise ValueError("Staging/production requires explicit ALLOWED_HOSTS without wildcards")
+                raise ValueError(
+                    "Staging/production requires explicit ALLOWED_HOSTS without wildcards"
+                )
             deployment_origins = _csv("CORS_ALLOWED_ORIGINS", "")
-            if not deployment_origins or any(urlsplit(origin).scheme != "https" for origin in deployment_origins):
+            if not deployment_origins or any(
+                urlsplit(origin).scheme != "https" for origin in deployment_origins
+            ):
                 raise ValueError("Staging/production requires explicit HTTPS CORS_ALLOWED_ORIGINS")
             if not (smtp_starttls or smtp_use_ssl):
                 raise ValueError("Staging/production SMTP must use STARTTLS or implicit TLS")
@@ -359,7 +409,9 @@ class Settings:
                 for proxy in _csv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1"):
                     ipaddress.ip_network(proxy, strict=False)
             except ValueError as exc:
-                raise ValueError("FORWARDED_ALLOW_IPS must contain explicit IP addresses/CIDR ranges") from exc
+                raise ValueError(
+                    "FORWARDED_ALLOW_IPS must contain explicit IP addresses/CIDR ranges"
+                ) from exc
 
         return cls(
             environment=environment,
@@ -375,7 +427,9 @@ class Settings:
             shutdown_timeout_seconds=_float("SHUTDOWN_TIMEOUT_SECONDS", 10.0, minimum=1.0),
             shutdown_force_exit_on_timeout=_bool("SHUTDOWN_FORCE_EXIT_ON_TIMEOUT", True),
             shutdown_snapshot_enabled=_bool("SHUTDOWN_SNAPSHOT_ENABLED", True),
-            shutdown_snapshot_path=Path(_env("SHUTDOWN_SNAPSHOT_PATH", "./var/memory-snapshot.json")),
+            shutdown_snapshot_path=Path(
+                _env("SHUTDOWN_SNAPSHOT_PATH", "./var/memory-snapshot.json")
+            ),
             database_url=SecretValue(database_url_value),
             sync_database_url=SecretValue(sync_url),
             db_echo=db_echo,
@@ -408,7 +462,9 @@ class Settings:
             log_events_dir=Path(_env("LOG_EVENTS_DIR", "./logs/events")),
             log_event_queue_size=_int("LOG_EVENT_QUEUE_SIZE", 8192, minimum=64),
             log_event_flush_interval=_float("LOG_EVENT_FLUSH_INTERVAL", 1.0, minimum=0.1),
-            memory_prune_interval_seconds=_float("MEMORY_PRUNE_INTERVAL_SECONDS", 30.0, minimum=1.0),
+            memory_prune_interval_seconds=_float(
+                "MEMORY_PRUNE_INTERVAL_SECONDS", 30.0, minimum=1.0
+            ),
             thread_pool_max_workers=_int("THREAD_POOL_MAX_WORKERS", 4, minimum=1),
             jwt_secret_key=SecretValue(jwt_secret),
             csrf_secret_key=SecretValue(csrf_secret),
@@ -431,11 +487,15 @@ class Settings:
             auth_login_limit=_int("AUTH_LOGIN_LIMIT", 8, minimum=1),
             auth_login_window_seconds=_int("AUTH_LOGIN_WINDOW_SECONDS", 60, minimum=1),
             auth_registration_limit=_int("AUTH_REGISTRATION_LIMIT", 5, minimum=1),
-            auth_registration_window_seconds=_int("AUTH_REGISTRATION_WINDOW_SECONDS", 3600, minimum=1),
+            auth_registration_window_seconds=_int(
+                "AUTH_REGISTRATION_WINDOW_SECONDS", 3600, minimum=1
+            ),
             auth_recovery_limit=_int("AUTH_RECOVERY_LIMIT", 5, minimum=1),
             auth_recovery_window_seconds=_int("AUTH_RECOVERY_WINDOW_SECONDS", 3600, minimum=1),
             auth_rate_limit_store_size=_int("AUTH_RATE_LIMIT_STORE_SIZE", 10_000, minimum=128),
-            auth_state_prune_interval_seconds=_int("AUTH_STATE_PRUNE_INTERVAL_SECONDS", 300, minimum=60),
+            auth_state_prune_interval_seconds=_int(
+                "AUTH_STATE_PRUNE_INTERVAL_SECONDS", 300, minimum=60
+            ),
             smtp_host=smtp_host,
             smtp_port=smtp_port,
             smtp_username=smtp_username,
@@ -446,7 +506,9 @@ class Settings:
             smtp_use_ssl=smtp_use_ssl,
             smtp_timeout_seconds=_float("SMTP_TIMEOUT_SECONDS", 10.0, minimum=1.0),
             email_outbox_encryption_key=SecretValue(outbox_key),
-            email_outbox_poll_interval_seconds=_float("EMAIL_OUTBOX_POLL_INTERVAL_SECONDS", 5.0, minimum=1.0),
+            email_outbox_poll_interval_seconds=_float(
+                "EMAIL_OUTBOX_POLL_INTERVAL_SECONDS", 5.0, minimum=1.0
+            ),
         )
 
 

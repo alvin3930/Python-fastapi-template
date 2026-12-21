@@ -17,9 +17,14 @@ class EmailOutbox(UUIDPrimaryKeyMixin, Base):
 
     __tablename__ = "email_outbox"
     __table_args__ = (
-        CheckConstraint("status IN ('pending', 'sending', 'sent', 'failed')", name="ck_email_outbox_status"),
+        CheckConstraint(
+            "status IN ('pending', 'sending', 'sent', 'failed')", name="ck_email_outbox_status"
+        ),
         CheckConstraint("attempts >= 0", name="ck_email_outbox_attempts_nonnegative"),
-        CheckConstraint("message_type IN ('email_verification', 'password_reset')", name="ck_email_outbox_message_type"),
+        CheckConstraint(
+            "message_type IN ('email_verification', 'password_reset')",
+            name="ck_email_outbox_message_type",
+        ),
         CheckConstraint(
             "status <> 'sending' OR (lease_until IS NOT NULL AND lease_id IS NOT NULL)",
             name="ck_email_outbox_sending_lease_required",
@@ -34,7 +39,9 @@ class EmailOutbox(UUIDPrimaryKeyMixin, Base):
     status: Mapped[str] = mapped_column(
         String(16), default="pending", server_default=text("'pending'"), nullable=False
     )
-    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     lease_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

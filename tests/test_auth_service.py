@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import Settings
 from app.database import entities  # noqa: F401
 from app.database.base import Base
-from app.services.auth.service import AuthService, AuthenticationError
+from app.services.auth.service import AuthenticationError, AuthService
 
 
 @pytest.mark.asyncio
@@ -32,7 +32,9 @@ async def test_register_verify_login_refresh_reuse_reset_and_login_again(monkeyp
         )
         assert registration.created is True
         assert registration.development_verification_url
-        verify_token = urlsplit(registration.development_verification_url).fragment.removeprefix("token=")
+        verify_token = urlsplit(registration.development_verification_url).fragment.removeprefix(
+            "token="
+        )
         user = await auth.verify_email(verify_token)
         assert user.email == "test.user@example.com"
         assert user.email_verified_at is not None
@@ -91,8 +93,12 @@ async def test_existing_email_registration_is_non_enumerating(monkeypatch) -> No
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as session:
         auth = AuthService(session, settings)
-        first = await auth.register(email="same@example.com", password="long-enough-password-123", display_name=None)
-        duplicate = await auth.register(email="same@example.com", password="long-enough-password-123", display_name=None)
+        first = await auth.register(
+            email="same@example.com", password="long-enough-password-123", display_name=None
+        )
+        duplicate = await auth.register(
+            email="same@example.com", password="long-enough-password-123", display_name=None
+        )
         assert first.created is True
         assert duplicate.created is False
         assert duplicate.development_verification_url is None
@@ -111,9 +117,14 @@ async def test_password_change_invalidates_all_existing_sessions(monkeypatch) ->
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as session:
         auth = AuthService(session, settings)
-        await auth.register(email="change@example.com", password="starting passphrase 2026", display_name=None)
+        await auth.register(
+            email="change@example.com", password="starting passphrase 2026", display_name=None
+        )
         user, issued = await auth.login(
-            email="change@example.com", password="starting passphrase 2026", ip_hash=None, user_agent=None
+            email="change@example.com",
+            password="starting passphrase 2026",
+            ip_hash=None,
+            user_agent=None,
         )
         await auth.change_password(
             user=user,
@@ -124,17 +135,25 @@ async def test_password_change_invalidates_all_existing_sessions(monkeypatch) ->
             await auth.refresh(issued.refresh_token, ip_hash=None, user_agent=None)
         with pytest.raises(AuthenticationError):
             await auth.login(
-                email="change@example.com", password="starting passphrase 2026", ip_hash=None, user_agent=None
+                email="change@example.com",
+                password="starting passphrase 2026",
+                ip_hash=None,
+                user_agent=None,
             )
         _, new_session = await auth.login(
-            email="change@example.com", password="updated passphrase 2026", ip_hash=None, user_agent=None
+            email="change@example.com",
+            password="updated passphrase 2026",
+            ip_hash=None,
+            user_agent=None,
         )
         assert new_session.refresh_token
     await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_registration_commits_encrypted_email_outbox_with_verification_token(monkeypatch) -> None:
+async def test_registration_commits_encrypted_email_outbox_with_verification_token(
+    monkeypatch,
+) -> None:
     pytest.importorskip("aiosqlite")
     from sqlalchemy import select
 

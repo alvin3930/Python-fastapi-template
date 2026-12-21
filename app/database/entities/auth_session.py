@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Uuid, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, UUIDPrimaryKeyMixin
@@ -16,7 +16,9 @@ class AuthSession(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "auth_sessions"
     __table_args__ = (
         CheckConstraint("expires_at > created_at", name="ck_auth_sessions_expiry_after_creation"),
-        CheckConstraint("length(refresh_token_hash) = 64", name="ck_auth_sessions_refresh_hash_length"),
+        CheckConstraint(
+            "length(refresh_token_hash) = 64", name="ck_auth_sessions_refresh_hash_length"
+        ),
         Index("ix_auth_sessions_user_active", "user_id", "revoked_at", "expires_at"),
         Index("ix_auth_sessions_family", "family_id"),
         UniqueConstraint("refresh_token_hash", name="uq_auth_sessions_refresh_token_hash"),

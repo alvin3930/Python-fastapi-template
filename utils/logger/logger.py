@@ -74,7 +74,9 @@ class STYLE(StrEnum):
 
 
 _SECRET_PATTERNS = (
-    re.compile(r"(?i)(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*([=:])\s*([^\s,;]+)"),
+    re.compile(
+        r"(?i)(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*([=:])\s*([^\s,;]+)"
+    ),
     re.compile(r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?[^\s,;]+"),
     re.compile(r"(?i)(://[^:/@\s]+:)[^@/\s]+(@)"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
@@ -161,7 +163,12 @@ class _PrintLikeFileHandler(RotatingFileHandler):
 class _ConsoleFormatter(logging.Formatter):
     def __init__(self, *, colors: bool) -> None:
         super().__init__()
-        self.colors = colors and hasattr(sys.stdout, "isatty") and sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        self.colors = (
+            colors
+            and hasattr(sys.stdout, "isatty")
+            and sys.stdout.isatty()
+            and "NO_COLOR" not in os.environ
+        )
 
     @staticmethod
     def _default_style(level: int) -> str:
@@ -199,7 +206,9 @@ def _level_number(level: int | str | LogLevel) -> int:
     return value
 
 
-def _style_code(style: STYLE | Color | TextStyle | str | tuple[Any, ...] | list[Any] | None) -> str | None:
+def _style_code(
+    style: STYLE | Color | TextStyle | str | tuple[Any, ...] | list[Any] | None,
+) -> str | None:
     if style is None:
         return None
     items = style if isinstance(style, (tuple, list)) else (style,)
@@ -232,7 +241,9 @@ def _redact_attributes(value: Any) -> Any:
     if isinstance(value, dict):
         safe: dict[str, Any] = {}
         for key, item in value.items():
-            if re.search(r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential)", str(key)):
+            if re.search(
+                r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|credential)", str(key)
+            ):
                 safe[str(key)] = "********"
             else:
                 safe[str(key)] = _redact_attributes(item)
@@ -254,7 +265,7 @@ def _caller_location() -> tuple[str, int]:
                 filename = frame.f_code.co_filename
                 try:
                     filename = os.path.relpath(filename, os.getcwd())
-                except (OSError, ValueError):
+                except OSError, ValueError:
                     pass
                 return filename.replace(os.sep, "/"), frame.f_lineno
             frame = frame.f_back
@@ -268,10 +279,18 @@ def configure_logging(settings: Settings | None = None) -> logging.Logger:
     global _logger, _event_writer, _config_signature, _debug_enabled, _log_trace_default
     config = settings or get_settings()
     signature = (
-        config.log_level, config.log_to_console, config.log_to_file, str(config.log_dir),
-        config.log_file_name, config.log_file_max_bytes, config.log_file_backup_count,
-        config.log_colors, config.log_events_enabled, str(config.log_events_dir),
-        config.log_event_queue_size, config.log_event_flush_interval,
+        config.log_level,
+        config.log_to_console,
+        config.log_to_file,
+        str(config.log_dir),
+        config.log_file_name,
+        config.log_file_max_bytes,
+        config.log_file_backup_count,
+        config.log_colors,
+        config.log_events_enabled,
+        str(config.log_events_dir),
+        config.log_event_queue_size,
+        config.log_event_flush_interval,
     )
     with _lock:
         if _logger is not None and _config_signature == signature:
@@ -308,10 +327,12 @@ def configure_logging(settings: Settings | None = None) -> logging.Logger:
                 delay=True,
             )
             file_handler.setLevel(_level_number(config.log_level))
-            file_handler.setFormatter(logging.Formatter(
-                "%(asctime)s %(levelname)s %(name)s [%(tag)s] %(pathname)s:%(lineno)d %(message)s",
-                datefmt="%Y-%m-%dT%H:%M:%S%z",
-            ))
+            file_handler.setFormatter(
+                logging.Formatter(
+                    "%(asctime)s %(levelname)s %(name)s [%(tag)s] %(pathname)s:%(lineno)d %(message)s",
+                    datefmt="%Y-%m-%dT%H:%M:%S%z",
+                )
+            )
             logger.addHandler(file_handler)
         if config.log_events_enabled:
             _event_writer = EventWriter(
@@ -357,7 +378,7 @@ def _emit(
     elif len(objects) > 1 and isinstance(objects[0], str) and "%" in objects[0]:
         try:
             message = objects[0] % tuple(objects[1:])
-        except (TypeError, ValueError, KeyError):
+        except TypeError, ValueError, KeyError:
             message = sep.join(str(item) for item in objects)
     else:
         message = sep.join(str(item) for item in objects)
@@ -408,8 +429,17 @@ def custom_print(
 ) -> None:
     """Print-like styled logger with printf interpolation and structured event output."""
     _emit(
-        *objects, sep=sep, end=end, file=file, flush=flush, endl=endl, style=style,
-        tag=tag, redact_secrets=redact_secrets, include_trace=include_trace, level=level,
+        *objects,
+        sep=sep,
+        end=end,
+        file=file,
+        flush=flush,
+        endl=endl,
+        style=style,
+        tag=tag,
+        redact_secrets=redact_secrets,
+        include_trace=include_trace,
+        level=level,
     )
 
 
@@ -429,8 +459,17 @@ def debug_print(
     if not _debug_enabled:
         return None
     _emit(
-        *objects, sep=sep, end=end, file=file, flush=flush, endl=endl, style=style,
-        tag=tag, redact_secrets=redact_secrets, include_trace=include_trace, level=LogLevel.DEBUG,
+        *objects,
+        sep=sep,
+        end=end,
+        file=file,
+        flush=flush,
+        endl=endl,
+        style=style,
+        tag=tag,
+        redact_secrets=redact_secrets,
+        include_trace=include_trace,
+        level=LogLevel.DEBUG,
         event_name="log.debug",
     )
 

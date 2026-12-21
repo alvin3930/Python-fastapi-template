@@ -49,10 +49,14 @@ async def get_current_auth_context(
         user_id = parse_claim_uuid(claims, "sub")
         session_id = parse_claim_uuid(claims, "sid")
         raw_auth_version = claims["ver"]
-        if isinstance(raw_auth_version, bool) or not isinstance(raw_auth_version, int) or raw_auth_version < 0:
+        if (
+            isinstance(raw_auth_version, bool)
+            or not isinstance(raw_auth_version, int)
+            or raw_auth_version < 0
+        ):
             raise InvalidTokenError("Invalid auth version claim")
         auth_version = raw_auth_version
-    except (InvalidTokenError, ValueError, TypeError, KeyError):
+    except InvalidTokenError, ValueError, TypeError, KeyError:
         raise _unauthorized() from None
 
     now = datetime.now(UTC)
@@ -72,11 +76,15 @@ async def get_current_auth_context(
     if user is None:
         raise _unauthorized()
     if settings.require_email_verification and user.email_verified_at is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email verification is required")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Email verification is required"
+        )
     return AuthenticatedContext(user=user, session_id=session_id)
 
 
-async def get_current_user(context: Annotated[AuthenticatedContext, Depends(get_current_auth_context)]) -> User:
+async def get_current_user(
+    context: Annotated[AuthenticatedContext, Depends(get_current_auth_context)],
+) -> User:
     return context.user
 
 

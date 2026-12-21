@@ -26,7 +26,9 @@ async def test_outbox_worker_marks_delivered_payload_as_sent(monkeypatch) -> Non
     monkeypatch.setattr(worker, "get_async_sessionmaker", lambda: sessions)
 
     async with sessions() as session:
-        session.add(EmailService(settings).enqueue_password_reset("worker@example.test", "one-time-token"))
+        session.add(
+            EmailService(settings).enqueue_password_reset("worker@example.test", "one-time-token")
+        )
         await session.commit()
 
     delivered: list[tuple[str, bytes]] = []

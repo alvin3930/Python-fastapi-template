@@ -12,13 +12,14 @@ def test_environment_settings_are_immutable(monkeypatch) -> None:
     assert "********" in repr(settings.database_url)
 
 
-
 def test_production_configuration_requires_explicit_secure_infrastructure(monkeypatch) -> None:
     from cryptography.fernet import Fernet
 
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:secret@db.example.net:5432/app")
-    monkeypatch.setenv("SYNC_DATABASE_URL", "postgresql+pg8000://app:secret@db.example.net:5432/app")
+    monkeypatch.setenv(
+        "SYNC_DATABASE_URL", "postgresql+pg8000://app:secret@db.example.net:5432/app"
+    )
     monkeypatch.setenv("JWT_SECRET_KEY", "j" * 80)
     monkeypatch.setenv("CSRF_SECRET_KEY", "c" * 80)
     monkeypatch.setenv("SMTP_HOST", "smtp.example.net")

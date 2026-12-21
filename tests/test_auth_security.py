@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
+import pytest
+
 from app.config import Settings
 from app.security.csrf import issue_csrf_token, validate_csrf_token
 from app.security.passwords import hash_password, validate_password_policy, verify_password
-from app.security.tokens import decode_access_token, hash_opaque_token, issue_access_token, opaque_token
-from uuid import uuid4
-import pytest
+from app.security.tokens import (
+    decode_access_token,
+    hash_opaque_token,
+    issue_access_token,
+    opaque_token,
+)
 
 
 def test_csrf_token_is_signed_and_double_submitted() -> None:
@@ -26,7 +33,9 @@ def test_opaque_tokens_are_high_entropy_and_only_hashes_are_stored() -> None:
 def test_access_token_is_issuer_audience_and_expiry_bound() -> None:
     settings = Settings.from_environment()
     user_id, session_id = uuid4(), uuid4()
-    token, ttl = issue_access_token(settings, user_id=user_id, session_id=session_id, auth_version=4)
+    token, ttl = issue_access_token(
+        settings, user_id=user_id, session_id=session_id, auth_version=4
+    )
     claims = decode_access_token(settings, token)
     assert claims["sub"] == str(user_id)
     assert claims["sid"] == str(session_id)

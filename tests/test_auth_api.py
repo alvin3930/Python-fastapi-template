@@ -16,6 +16,7 @@ async def test_registration_verification_cookie_login_refresh_logout(monkeypatch
     monkeypatch.setenv("SMTP_HOST", "")
 
     from app.config import get_settings
+
     get_settings.cache_clear()
     from app.app import create_app
     from app.database import entities  # noqa: F401
@@ -42,7 +43,11 @@ async def test_registration_verification_cookie_login_refresh_logout(monkeypatch
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
         registration = await client.post(
             "/api/v1/auth/register",
-            json={"email": "api@example.com", "password": "long API passphrase 2026", "display_name": "API"},
+            json={
+                "email": "api@example.com",
+                "password": "long API passphrase 2026",
+                "display_name": "API",
+            },
         )
         assert registration.status_code == 202
         verification_url = registration.json()["development_verification_url"]
@@ -67,7 +72,9 @@ async def test_registration_verification_cookie_login_refresh_logout(monkeypatch
         assert refreshed.status_code == 200
         csrf = refreshed.json()["csrf_token"]
 
-        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as second_client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost"
+        ) as second_client:
             second_login = await second_client.post(
                 "/api/v1/auth/login",
                 json={"email": "api@example.com", "password": "long API passphrase 2026"},
@@ -76,7 +83,9 @@ async def test_registration_verification_cookie_login_refresh_logout(monkeypatch
             sessions = await client.get("/api/v1/auth/sessions")
             assert sessions.status_code == 200
             assert len(sessions.json()["sessions"]) == 2
-            other_session = next(item for item in sessions.json()["sessions"] if not item["is_current"])
+            other_session = next(
+                item for item in sessions.json()["sessions"] if not item["is_current"]
+            )
             revoked = await client.post(
                 f"/api/v1/auth/sessions/{other_session['id']}/revoke",
                 headers={"X-CSRF-Token": csrf},

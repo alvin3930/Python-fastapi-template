@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import json
 import smtplib
-
-import anyio
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import formataddr
 from urllib.parse import quote
 
+import anyio
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.config import Settings
@@ -38,7 +37,9 @@ class EmailService:
         return f"{self._settings.auth_frontend_base_url}/verify-email#token={quote(token, safe='')}"
 
     def password_reset_url(self, token: str) -> str:
-        return f"{self._settings.auth_frontend_base_url}/reset-password#token={quote(token, safe='')}"
+        return (
+            f"{self._settings.auth_frontend_base_url}/reset-password#token={quote(token, safe='')}"
+        )
 
     def enqueue_verification(self, recipient: str, token: str) -> EmailOutbox:
         url = self.verification_url(token)
@@ -60,7 +61,9 @@ class EmailService:
         )
         return self._new_outbox(recipient, "password_reset", "Reset your password", body)
 
-    def _new_outbox(self, recipient: str, message_type: str, subject: str, body: str) -> EmailOutbox:
+    def _new_outbox(
+        self, recipient: str, message_type: str, subject: str, body: str
+    ) -> EmailOutbox:
         payload = json.dumps(
             {"subject": subject, "body": body},
             ensure_ascii=False,

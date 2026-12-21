@@ -11,6 +11,13 @@ from utils.logger.logger import (
 )
 
 __all__ = [
-    "STYLE", "Color", "TextStyle", "LogLevel", "configure_logging",
-    "custom_print", "debug_print", "log_event", "shutdown_logging",
+    "STYLE",
+    "Color",
+    "TextStyle",
+    "LogLevel",
+    "configure_logging",
+    "custom_print",
+    "debug_print",
+    "log_event",
+    "shutdown_logging",
 ]
